@@ -31,6 +31,11 @@
   container-type: inline-size;
   /* Our z-index values compete only inside the viewer, never with the host's. */
   isolation: isolate;
+  /* What is taken out of the flow in here (the live region at the end) is
+     placed against the viewer: against the host's box instead, it would be
+     outside a wrapper that scrolls and make the host page scroll on past
+     its end, by the length of the body. */
+  position: relative;
   /* An undefined variable makes these "unset", i.e. inherited from the host. */
   color: var(--mpv-color-text);
   font-family: var(--mpv-font-family);
@@ -667,6 +672,9 @@
 }
 
 .mpv-related-list a {
+  /* Its "opens in a new tab" (below) stays in the link, so in the column or
+     the body that scrolls with a height, not under the viewer's end. */
+  position: relative;
   display: block;
   padding: 0.15em 0 0.15em 0.6em;
   color: var(--_accent);

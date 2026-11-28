@@ -2,7 +2,7 @@
 // Trusted Types, and ancestors with overflow that do not actually scroll.
 
 import { test, expect } from '@playwright/test';
-import { BLANK, content, sidebarLink, toc } from './helpers.mjs';
+import { BLANK, content, mount, sidebarLink, toc } from './helpers.mjs';
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const long = (n) => Array.from({ length: n }, (_, i) => `段落 ${i}`).join('\n\n');
@@ -185,6 +185,46 @@ test('[表示/スクロールの基準] an ancestor that really scrolls is still
   }));
   expect(state.scrollTop).toBeLessThan(2);
   expect(state.translate).toBe('');
+});
+
+// What screen readers alone are told (the live region, "opens in a new tab")
+// is kept in the viewer: the host page does not scroll on past its end.
+const pageHeight = (page) => page.evaluate(() => ({ scroll: document.scrollingElement.scrollHeight, view: innerHeight }));
+
+test('[表示/スクロールの基準] 中でスクロールする組み込み先の枠に置いても、読み上げ用の領域が枠の外に出て、組み込み先のページを本文の長さまで縦に伸ばさない', async ({ page }) => {
+  const viewer = await openInWrapper(page, '#wrap{height:500px;overflow:auto}');
+  // The live region is used, as after a link to a heading is copied.
+  await viewer.evaluate((el) => {
+    el.shadowRoot.querySelector('.mpv-live').textContent = 'リンクをコピーしました';
+  });
+  const height = await pageHeight(page);
+  expect(height.scroll).toBe(height.view);
+  // The body really is longer than the wrapper: it scrolls in there.
+  expect(await page.evaluate(() => document.getElementById('wrap').scrollHeight)).toBeGreaterThan(3000);
+});
+
+test('[表示/スクロールの基準] 高さを決めて置いたとき、長い本文の最後や長い右の列にある別タブの関連リンクの「新しいタブで開く」が、組み込み先のページをスクロールさせない', async ({ page }) => {
+  const external = [{ title: '外部サイト', href: 'https://example.com/' }];
+  const headings = Array.from({ length: 80 }, (_, i) => `## 見出し ${i}\n\n本文`).join('\n\n');
+  await page.goto(BLANK);
+  await page.addStyleTag({ content: 'body{margin:0}' });
+  const viewer = await mount(page, {
+    style: 'height:400px',
+    options: {
+      pages: [
+        { id: 'body', parentId: null, title: '本文の最後', order: 1, md: `# 本文の最後\n\n${long(150)}`, related: external },
+        { id: 'column', parentId: null, title: '右の列', order: 2, md: `# 右の列\n\n${headings}`, related: external },
+      ],
+    },
+  });
+  await expect(content(viewer).locator('h1')).toHaveText('本文の最後');
+  await expect(content(viewer).locator('.mpv-new-tab')).toHaveCount(1);
+  let height = await pageHeight(page);
+  expect(height.scroll).toBe(height.view);
+  await sidebarLink(viewer, '右の列').click();
+  await expect(toc(viewer).locator('.mpv-new-tab')).toHaveCount(1);
+  height = await pageHeight(page);
+  expect(height.scroll).toBe(height.view);
 });
 
 test('[表示/スクロールの基準] the narrow drawer opens in view under the toolbar; a fixed height is not moved by the following', async ({ page }) => {
