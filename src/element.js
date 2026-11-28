@@ -5,13 +5,13 @@ import css from './styles.css';
 import printCss from './print.css';
 import { buildModel, resolveInitialPage } from './pages.js';
 import { classifyLink, decodeFragment, headingId, pageUrl, resolveImage } from './paths.js';
-import { diagramFragment, renderMarkdown, safeImageUrl } from './markdown.js';
+import { diagramFragment, drawioPages, drawioWords, renderMarkdown, safeImageUrl } from './markdown.js';
 import { DEFAULT_LOCALE, findLocale, resolveTexts } from './texts.js';
 
 export const TAG = 'md-pages-viewer';
 
 // Every option: a property of the element, and of `new MdPagesViewer` (viewer.js).
-export const OPTION_KEYS = ['pages', 'currentId', 'baseUrl', 'imageResolver', 'fetch', 'urlParam', 'styles', 'locale', 'texts', 'feedback', 'printButton', 'markdownButton', 'searchMark', 'codeCopyButton', 'searchSrc', 'backToTopButton', 'arrowKeys', 'codeHighlight', 'mermaidSrc'];
+export const OPTION_KEYS = ['pages', 'currentId', 'baseUrl', 'imageResolver', 'fetch', 'urlParam', 'styles', 'locale', 'texts', 'feedback', 'printButton', 'markdownButton', 'searchMark', 'codeCopyButton', 'searchSrc', 'backToTopButton', 'arrowKeys', 'codeHighlight', 'mermaidSrc', 'drawioSrc'];
 const ATTRIBUTES = {
   pages: 'pages',
   'current-id': 'currentId',
@@ -28,6 +28,7 @@ const ATTRIBUTES = {
   'arrow-keys': 'arrowKeys',
   'code-highlight': 'codeHighlight',
   'mermaid-src': 'mermaidSrc',
+  'drawio-src': 'drawioSrc',
 };
 
 // How the words of a chosen search result are marked in the body (searchMark, spec 5.4).
@@ -256,6 +257,7 @@ function buildParts() {
           'figure',
           { class: 'mpv-zoom-figure' },
           h('img', { class: 'mpv-zoom-image', part: 'image-zoom-image', alt: '' }),
+          h('div', { class: 'mpv-zoom-diagram', part: 'image-zoom-diagram', hidden: true }),
           h('figcaption', { class: 'mpv-zoom-caption', part: 'image-zoom-caption', hidden: true }),
         ),
         h('button', { type: 'button', class: 'mpv-zoom-close', part: 'image-zoom-close' }, ICONS.close()),
@@ -475,6 +477,92 @@ function loadMermaid(src) {
 // every viewer on the page.
 let mermaidTurn = Promise.resolve();
 let diagramCount = 0;
+// draw.io, for the diagrams of a body (spec 5.4): its viewer, loaded from
+// drawioSrc only for a page that has one, once per URL, into a hidden frame
+// of the page (its many globals and its styles stay in there: only the
+// drawings come out). Not bundled: it is several megabytes.
+const DEFAULT_DRAWIO_SRC = 'https://viewer.diagrams.net/js/viewer-static.min.js';
+const drawioLoads = new Map();
+const drawioWarned = new Set();
+function loadDrawio(src) {
+  const known = drawioLoads.get(src);
+  // A frame the host took out of its page is loaded again.
+  if (known && known.frame.isConnected) return known.loading;
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.tabIndex = -1;
+  for (const [name, value] of [['position', 'fixed'], ['left', '-10000px'], ['top', '0'], ['width', '1200px'], ['height', '800px'], ['border', '0'], ['visibility', 'hidden']]) frame.style.setProperty(name, value);
+  (document.body ?? document.documentElement).append(frame);
+  const loading = new Promise((resolve, reject) => {
+    const win = frame.contentWindow;
+    const script = win.document.createElement('script');
+    script.addEventListener('load', () => (win.GraphViewer && typeof win.GraphViewer.createViewerForElement === 'function' ? resolve(win) : reject(new Error('it is not the draw.io viewer'))));
+    script.addEventListener('error', () => reject(new Error('it could not be loaded')));
+    try {
+      // What it loads as it draws (shapes, images, math) comes from where it
+      // is: the folder above its js/ (as on diagrams.net, or on the host's own server).
+      const base = new URL('..', new URL(src, document.baseURI)).href;
+      for (const [name, folder] of [['STENCIL_PATH', 'stencils'], ['SHAPES_PATH', 'shapes'], ['GRAPH_IMAGE_PATH', 'img'], ['DRAW_MATH_URL', 'math4/es5']]) win[name] = base + folder;
+      script.src = src;
+      win.document.head.append(script);
+    } catch (error) {
+      reject(error);
+    }
+  });
+  drawioLoads.set(src, { frame, loading });
+  return loading;
+}
+
+// One drawing at a time, in that frame.
+let drawioTurn = Promise.resolve();
+/**
+ * One page of a draw.io file drawn by its viewer, as SVG text. The viewer's
+ * SVG is sized by min-width and min-height, without a viewBox: it gets one
+ * of that size, so it can be shown smaller. Its colours follow the
+ * color-scheme where it is shown (the viewer's dark mode).
+ */
+function drawWithDrawio(win, xml, page) {
+  const turn = drawioTurn.then(
+    () =>
+      new Promise((resolve, reject) => {
+        const doc = win.document;
+        const holder = doc.createElement('div');
+        holder.setAttribute('data-mxgraph', JSON.stringify({ xml, page, toolbar: null, nav: false, resize: true, lightbox: false, 'auto-fit': false, 'dark-mode': true }));
+        doc.body.append(holder);
+        let timer = 0;
+        const finish = (error, svg) => {
+          clearTimeout(timer);
+          holder.remove();
+          if (error) reject(error);
+          else resolve(svg);
+        };
+        timer = setTimeout(() => finish(new Error('it took too long')), 30000);
+        try {
+          win.GraphViewer.createViewerForElement(holder, () => {
+            const svg = holder.querySelector('svg');
+            if (!svg) {
+              finish(new Error('nothing was drawn'));
+              return;
+            }
+            const width = Math.ceil(parseFloat(svg.style.minWidth) || svg.getBoundingClientRect().width);
+            const height = Math.ceil(parseFloat(svg.style.minHeight) || svg.getBoundingClientRect().height);
+            const copy = svg.cloneNode(true);
+            copy.removeAttribute('style');
+            copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            copy.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            copy.setAttribute('width', String(width));
+            copy.setAttribute('height', String(height));
+            finish(null, copy.outerHTML);
+          });
+        } catch (error) {
+          finish(error);
+        }
+      }),
+  );
+  drawioTurn = turn.catch(() => {});
+  return turn;
+}
+
 /** Prints a window once its images have arrived (each at most a few seconds). */
 function printWhenLoaded(win, doc) {
   const loading = [...doc.images].filter((img) => !img.complete).map((img) => new Promise((done) => {
@@ -506,7 +594,7 @@ export class MdPagesViewerElement extends HTMLElement {
     return Object.keys(ATTRIBUTES);
   }
 
-  #options = { pages: undefined, currentId: undefined, baseUrl: undefined, imageResolver: undefined, fetch: undefined, urlParam: undefined, styles: undefined, locale: undefined, texts: undefined, feedback: undefined, printButton: undefined, markdownButton: undefined, searchMark: undefined, codeCopyButton: undefined, searchSrc: undefined, backToTopButton: undefined, arrowKeys: undefined, codeHighlight: undefined, mermaidSrc: undefined };
+  #options = { pages: undefined, currentId: undefined, baseUrl: undefined, imageResolver: undefined, fetch: undefined, urlParam: undefined, styles: undefined, locale: undefined, texts: undefined, feedback: undefined, printButton: undefined, markdownButton: undefined, searchMark: undefined, codeCopyButton: undefined, searchSrc: undefined, backToTopButton: undefined, arrowKeys: undefined, codeHighlight: undefined, mermaidSrc: undefined, drawioSrc: undefined };
   // The words on our parts (spec 5.10): made from locale and texts when first
   // needed, and again after either changes.
   #words = null;
@@ -775,6 +863,7 @@ export class MdPagesViewerElement extends HTMLElement {
       tocSummary: $('.mpv-toc-mobile summary'),
       zoom: $('.mpv-zoom'),
       zoomImage: $('.mpv-zoom-image'),
+      zoomDiagram: $('.mpv-zoom-diagram'),
       zoomCaption: $('.mpv-zoom-caption'),
       zoomClose: $('.mpv-zoom-close'),
       live: $('.mpv-live'),
@@ -870,6 +959,8 @@ export class MdPagesViewerElement extends HTMLElement {
   set codeHighlight(value) { this.#setOption('codeHighlight', value); }
   get mermaidSrc() { return this.#options.mermaidSrc; }
   set mermaidSrc(value) { this.#setOption('mermaidSrc', value); }
+  get drawioSrc() { return this.#options.drawioSrc; }
+  set drawioSrc(value) { this.#setOption('drawioSrc', value); }
   get styles() { return this.#options.styles; }
   set styles(value) {
     // Only the look changes, so it applies at once without drawing again.
@@ -935,8 +1026,8 @@ export class MdPagesViewerElement extends HTMLElement {
     if (this.#pending.size > 0 || !this.#initialized) this.#schedule();
     // Reading for the search goes on where it stopped.
     if (this.#searchPrep) this.#prepareSearch();
-    // The diagrams shown follow the colours again (drawn again if they changed meanwhile).
-    if (this.#ui.content.querySelector('.mpv-diagram')) {
+    // Mermaid's diagrams shown follow the colours again (drawn again if they changed meanwhile).
+    if (this.#ui.content.querySelector('.mpv-diagram:not(.mpv-drawio)')) {
       this.#watchDiagramColors();
       this.#followDiagramColors();
     }
@@ -1043,7 +1134,7 @@ export class MdPagesViewerElement extends HTMLElement {
     const switched = changed.has('currentId') && this.#openCurrentId();
     if (switched) return;
     if (changed.has('urlParam')) this.#rerenderNavigation();
-    if (changed.has('imageResolver') || changed.has('baseUrl') || changed.has('urlParam') || changed.has('codeHighlight') || changed.has('mermaidSrc')) this.#rerenderBody();
+    if (changed.has('imageResolver') || changed.has('baseUrl') || changed.has('urlParam') || changed.has('codeHighlight') || changed.has('mermaidSrc') || changed.has('drawioSrc')) this.#rerenderBody();
     if (changed.has('feedback')) this.#renderFeedback();
   }
 
@@ -1668,6 +1759,8 @@ export class MdPagesViewerElement extends HTMLElement {
     // A callout's heading is our word for its kind, not the page's text:
     // it is not searched, and it would differ with the language.
     for (const title of fragment.querySelectorAll('.mpv-callout-title')) title.remove();
+    // A draw.io diagram is searched by its words (names and labels), not its XML.
+    for (const code of fragment.querySelectorAll('pre > code.language-drawio')) code.textContent = drawioWords(code.textContent);
     const taken = new Set([...fragment.querySelectorAll('[id]')].map((el) => el.id));
     assignHeadingIds(fragment, taken);
     const outline = { lead: '', sections: [] };
@@ -1711,6 +1804,7 @@ export class MdPagesViewerElement extends HTMLElement {
     this.#ui.content.replaceChildren(fragment);
     this.#addDetailsButtons();
     this.#addDiagrams();
+    this.#addDrawio();
     // The host's scroller may only scroll now that the body is in (it was
     // too short before): what the toolbar and the columns stay in view by is
     // decided again, before the body is scrolled (spec 6).
@@ -1787,14 +1881,20 @@ export class MdPagesViewerElement extends HTMLElement {
     // Enter or Space on an image that can be enlarged, as on a button.
     ui.content.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !this.#canZoom(event.target)) return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.target instanceof Element && event.target.matches('.mpv-drawio-panel[data-mpv-zoom]')) {
+        event.preventDefault();
+        this.#openDiagramZoom(event.target);
+        return;
+      }
+      if (!this.#canZoom(event.target)) return;
       event.preventDefault();
       this.#openZoom(event.target);
     });
     // A click anywhere but on the image closes it: the close button, the
     // dark area around (the dialog itself), the caption.
     ui.zoom.addEventListener('click', (event) => {
-      if (event.target !== ui.zoomImage) this.#closeZoom();
+      if (event.target !== ui.zoomImage && !ui.zoomDiagram.contains(event.target)) this.#closeZoom();
     });
     ui.zoom.addEventListener('close', () => this.#onZoomClosed());
     // The page behind does not scroll under it. Ctrl with the wheel (and a
@@ -1802,7 +1902,8 @@ export class MdPagesViewerElement extends HTMLElement {
     ui.zoom.addEventListener(
       'wheel',
       (event) => {
-        if (!event.ctrlKey) event.preventDefault();
+        // An enlarged diagram scrolls inside (it may be larger than the window).
+        if (!event.ctrlKey && !ui.zoomDiagram.contains(event.target)) event.preventDefault();
       },
       { passive: false },
     );
@@ -1882,6 +1983,34 @@ export class MdPagesViewerElement extends HTMLElement {
     ui.zoomClose.focus();
   }
 
+  /**
+   * Shows a page of a draw.io diagram over the whole window, as the images
+   * are: at its own size, scrolling inside when larger than the window, the
+   * name of its page below.
+   */
+  #openDiagramZoom(panel) {
+    const ui = this.#ui;
+    const svg = panel.querySelector('svg');
+    if (ui.zoom.open || !svg) return;
+    ui.zoomImage.hidden = true;
+    ui.zoomDiagram.replaceChildren(svg.cloneNode(true));
+    ui.zoomDiagram.hidden = false;
+    const box = panel.closest('.mpv-drawio');
+    const caption = box && box.querySelector('.mpv-drawio-tabs') ? panel.dataset.mpvName || '' : '';
+    ui.zoomCaption.textContent = caption;
+    ui.zoomCaption.hidden = caption === '';
+    try {
+      ui.zoom.showModal();
+    } catch (error) {
+      warn(`Could not enlarge the diagram: ${error.message}`);
+      this.#onZoomClosed();
+      return;
+    }
+    this.#zoomFrom = panel;
+    window.addEventListener('keydown', this.#onZoomKey, true);
+    ui.zoomClose.focus();
+  }
+
   #closeZoom() {
     if (this.#ui.zoom.open) this.#ui.zoom.close();
   }
@@ -1891,6 +2020,9 @@ export class MdPagesViewerElement extends HTMLElement {
     if (this.#ui.zoom.open) return; // opened again before the event came
     window.removeEventListener('keydown', this.#onZoomKey, true);
     this.#ui.zoomImage.removeAttribute('src');
+    this.#ui.zoomImage.hidden = false;
+    this.#ui.zoomDiagram.replaceChildren();
+    this.#ui.zoomDiagram.hidden = true;
     const from = this.#zoomFrom;
     this.#zoomFrom = null;
     // Back to the image it came from, while the body still has it.
@@ -2378,6 +2510,7 @@ export class MdPagesViewerElement extends HTMLElement {
 
   /** The diagrams of a page printed with others, drawn in the light colours of paper (left as code if they cannot be). */
   async #bookDiagrams(content) {
+    await this.#bookDrawio(content);
     const src = this.#mermaidSrc();
     const codes = src === null ? [] : [...content.querySelectorAll('pre > code.language-mermaid')];
     if (codes.length === 0) return;
@@ -2399,6 +2532,30 @@ export class MdPagesViewerElement extends HTMLElement {
       try {
         const { svg } = await drawWithMermaid(mermaid, settings, code.textContent.replace(/\n$/, ''));
         code.parentElement.replaceWith(h('div', { class: 'mpv-diagram', part: 'diagram' }, diagramFragment(svg)));
+      } catch {
+        // left as its code
+      }
+    }
+  }
+
+  /** The draw.io diagrams of a page printed with others: every page of each, one under another, with its name. */
+  async #bookDrawio(content) {
+    const src = this.#drawioSrc();
+    const codes = src === null ? [] : [...content.querySelectorAll('pre > code.language-drawio')];
+    if (codes.length === 0) return;
+    let win;
+    try {
+      win = await loadDrawio(src);
+    } catch {
+      return;
+    }
+    for (const code of codes) {
+      try {
+        const pages = await this.#drawPages(win, code.textContent);
+        const box = h('div', { class: 'mpv-diagram mpv-drawio', part: 'diagram' });
+        if (pages.length > 1) box.dataset.mpvPages = String(pages.length);
+        box.append(...pages.map(({ name, svg }) => h('div', { class: 'mpv-drawio-panel', part: 'diagram-page', 'data-mpv-name': name }, diagramFragment(svg))));
+        code.parentElement.replaceWith(box);
       } catch {
         // left as its code
       }
@@ -2719,7 +2876,8 @@ export class MdPagesViewerElement extends HTMLElement {
   #followDiagramColors() {
     if (this.#isDark() === this.#diagramsDark) return;
     const src = this.#mermaidSrc();
-    const boxes = [...this.#ui.content.querySelectorAll('.mpv-diagram')].filter((box) => this.#diagrams.has(box));
+    // Mermaid's only: draw.io's follow the colours by themselves.
+    const boxes = [...this.#ui.content.querySelectorAll('.mpv-diagram:not(.mpv-drawio)')].filter((box) => this.#diagrams.has(box));
     if (src !== null && boxes.length > 0) this.#drawDiagrams(src, boxes);
   }
 
@@ -2727,6 +2885,106 @@ export class MdPagesViewerElement extends HTMLElement {
     if (!this.#diagramWatch) return;
     this.#diagramWatch();
     this.#diagramWatch = null;
+  }
+
+  // ---- draw.io diagrams (spec 5.4) ----
+
+  /** Where draw.io's viewer is loaded from, or null when its diagrams are off (drawioSrc false). */
+  #drawioSrc() {
+    const value = this.#options.drawioSrc;
+    if (value === false || value === 'false') return null;
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : DEFAULT_DRAWIO_SRC;
+  }
+
+  /**
+   * Each "```drawio" code block of the body (a draw.io file) becomes a box
+   * where draw.io's viewer draws it: at once, before the search's marks;
+   * the box says it is loading until it is drawn.
+   */
+  #addDrawio() {
+    const src = this.#drawioSrc();
+    if (src === null) return;
+    const boxes = [...this.#ui.content.querySelectorAll('pre > code.language-drawio')].map((code) => {
+      const pre = code.parentElement;
+      const box = h('div', { class: 'mpv-diagram mpv-drawio', part: 'diagram', 'aria-busy': 'true' }, h('span', { class: 'mpv-diagram-loading' }, this.#text('diagramLoading')));
+      pre.replaceWith(box);
+      this.#diagrams.set(box, { pre, text: code.textContent });
+      return box;
+    });
+    if (boxes.length > 0) this.#drawDrawio(src, boxes);
+  }
+
+  /**
+   * Draws each file in its box: every page of it, the first shown and, with
+   * two or more, tabs above with their names to show another. Where the
+   * viewer cannot be loaded or a file not drawn, its code block comes back.
+   */
+  async #drawDrawio(src, boxes) {
+    let win;
+    try {
+      win = await loadDrawio(src);
+    } catch (error) {
+      if (!drawioWarned.has(src)) {
+        drawioWarned.add(src);
+        warn(`Could not load the draw.io viewer from "${src}" (the diagrams are shown as their code): ${error.message}`);
+      }
+      for (const box of boxes) this.#diagramToCode(box);
+      return;
+    }
+    for (const box of boxes) {
+      const diagram = this.#diagrams.get(box);
+      if (!diagram || !box.isConnected) continue;
+      let pages;
+      try {
+        pages = await this.#drawPages(win, diagram.text);
+      } catch (error) {
+        warn(`Could not draw a draw.io diagram (it is shown as its code): ${error.message}`);
+        this.#diagramToCode(box);
+        continue;
+      }
+      if (!box.isConnected) continue;
+      const panels = pages.map(({ name, svg }, index) =>
+        h('div', { class: 'mpv-drawio-panel', part: 'diagram-page', 'data-mpv-name': name, 'data-mpv-zoom': '', tabindex: '0', role: 'button', 'aria-label': this.#text('zoomDiagram', name), hidden: index > 0 }, diagramFragment(svg)),
+      );
+      box.replaceChildren();
+      if (pages.length > 1) box.append(this.#drawioTabs(pages, panels));
+      box.append(...panels);
+      box.removeAttribute('aria-busy');
+    }
+  }
+
+  /** Every page of a draw.io file drawn, with its name ("1", "2"... for one without). */
+  async #drawPages(win, xml) {
+    const names = drawioPages(xml);
+    const pages = [];
+    for (const [index, name] of names.entries()) pages.push({ name: name || String(index + 1), svg: await drawWithDrawio(win, xml, index) });
+    return pages;
+  }
+
+  /** The tabs above the pages of a file: pressing one (or ← → among them) shows its page. */
+  #drawioTabs(pages, panels) {
+    const tabs = pages.map(({ name }, index) => h('button', { type: 'button', class: 'mpv-drawio-tab', part: 'diagram-tab', role: 'tab', 'aria-selected': String(index === 0), tabindex: index === 0 ? '0' : '-1' }, name));
+    const select = (at, { focus = false } = {}) => {
+      tabs.forEach((tab, index) => {
+        tab.setAttribute('aria-selected', String(index === at));
+        tab.tabIndex = index === at ? 0 : -1;
+      });
+      panels.forEach((panel, index) => (panel.hidden = index !== at));
+      if (focus) tabs[at].focus();
+    };
+    const list = h('div', { class: 'mpv-drawio-tabs', part: 'diagram-tabs', role: 'tablist' }, ...tabs);
+    list.addEventListener('click', (event) => {
+      const at = tabs.indexOf(event.target.closest('.mpv-drawio-tab'));
+      if (at >= 0) select(at);
+    });
+    list.addEventListener('keydown', (event) => {
+      const at = tabs.indexOf(event.target.closest('.mpv-drawio-tab'));
+      const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: tabs.length - 1 }[event.key];
+      if (at < 0 || to === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      select((to + tabs.length) % tabs.length, { focus: true });
+    });
+    return list;
   }
 
   /** The buttons follow the option at once, without drawing the body again. */
@@ -3312,6 +3570,11 @@ export class MdPagesViewerElement extends HTMLElement {
     }
     if (inBody && !event.defaultPrevented && this.#canZoom(target)) {
       this.#openZoom(target);
+      return;
+    }
+    const drawn = inBody && !event.defaultPrevented ? target.closest('.mpv-drawio-panel[data-mpv-zoom]') : null;
+    if (drawn && !target.closest('a[href]')) {
+      this.#openDiagramZoom(drawn);
       return;
     }
 

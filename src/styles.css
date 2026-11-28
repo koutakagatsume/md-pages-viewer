@@ -1911,6 +1911,28 @@
   background: #fff;
 }
 
+/* An enlarged diagram: at its own size, scrolling inside when larger, on
+   the viewer's background (its colours follow the viewer's light or dark). */
+.mpv-zoom-diagram {
+  max-width: calc(100vw - 2 * var(--_zoom-gap));
+  max-height: calc(100vh - 112px);
+  max-height: calc(100dvh - 112px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  padding: 16px;
+  border-radius: 4px;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.5);
+  background: var(--mpv-color-bg, Canvas);
+  color: var(--mpv-color-text, CanvasText);
+}
+
+.mpv-zoom-diagram svg {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+
 .mpv-zoom-caption {
   font-size: 14px;
   line-height: 1.5;
@@ -2168,6 +2190,49 @@
 .mpv-content .mpv-diagram svg {
   max-width: 100%;
   height: auto;
+}
+
+/* A draw.io diagram (spec 5.4): each page pressed to enlarge it; with two
+   or more pages, tabs with their names above. */
+.mpv-content .mpv-drawio-panel {
+  cursor: zoom-in;
+}
+
+.mpv-content .mpv-drawio-panel:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.mpv-content .mpv-drawio-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+
+.mpv-content .mpv-drawio-tab {
+  padding: 0.2em 0.9em;
+  border: 1px solid var(--_border);
+  border-radius: 999px;
+  background: none;
+  color: var(--_muted);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+
+.mpv-content .mpv-drawio-tab:hover,
+.mpv-content .mpv-drawio-tab:focus-visible {
+  border-color: var(--_accent);
+  color: var(--_accent);
+  outline: none;
+}
+
+.mpv-content .mpv-drawio-tab[aria-selected='true'] {
+  border-color: var(--_accent);
+  background: var(--_accent);
+  color: #fff;
 }
 
 .mpv-content .mpv-diagram-loading {

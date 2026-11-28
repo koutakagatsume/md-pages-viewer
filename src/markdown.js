@@ -319,6 +319,62 @@ export function safeImageUrl(url) {
   return img.getAttribute('src') ?? '';
 }
 
+/** A draw.io file (its XML) read in a document of its own, or null when it is not XML. */
+function parseDrawio(xml) {
+  try {
+    const doc = new DOMParser().parseFromString(trustedHtml(xml), 'text/xml');
+    return doc.getElementsByTagName('parsererror').length > 0 ? null : doc;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The names of the pages of a draw.io file (spec 5.4), in order: one per
+ * <diagram> ("" for one without a name). A file without them (a single
+ * <mxGraphModel>), or not read as XML, is one page.
+ * @param {string} xml
+ * @returns {string[]}
+ */
+export function drawioPages(xml) {
+  const doc = parseDrawio(xml);
+  const diagrams = doc ? [...doc.getElementsByTagName('diagram')] : [];
+  return diagrams.length > 0 ? diagrams.map((diagram) => (diagram.getAttribute('name') ?? '').trim()) : [''];
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+/**
+ * The words of a draw.io file, for the search (spec 5.4): the names of its
+ * pages and the labels of its shapes and lines, their HTML taken off. A
+ * page saved compressed shows its name only. Never the XML itself.
+ * @param {string} xml
+ * @returns {string}
+ */
+export function drawioWords(xml) {
+  const doc = parseDrawio(xml);
+  if (!doc) return '';
+  const words = [];
+  for (const diagram of doc.getElementsByTagName('diagram')) {
+    const name = (diagram.getAttribute('name') ?? '').trim();
+    if (name) words.push(name);
+  }
+  for (const cell of doc.querySelectorAll('mxCell[value], UserObject[label], object[label]')) {
+    const html = cell.getAttribute(cell.localName === 'mxCell' ? 'value' : 'label');
+    const text = html
+      .replace(/<br\s*\/?>|<\/(div|p|li)>/gi, ' ')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, name) => {
+        if (name[0] === '#') return String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+        return ENTITIES[name.toLowerCase()] ?? all;
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (text) words.push(text);
+  }
+  return words.join('\n');
+}
+
 /**
  * A diagram Mermaid drew (spec 5.4), as nodes for the page. Sanitized like a
  * body (the same hooks: nothing opens the top layer or loads from outside),

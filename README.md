@@ -43,7 +43,7 @@ CDN から読み込みます。
 <script src="https://cdn.jsdelivr.net/npm/md-pages-viewer@1/dist/md-pages-viewer.js"></script>
 ```
 
-外部の CDN に接続できない環境では、`md-pages-viewer.js` を自分のサーバーに置いて読み込みます。CSS はこのファイルに含まれているので、`<link>` は要りません。ファイルの大きさは約309KB（gzip で約97KB）で、Markdown の変換（marked）とサニタイズ（DOMPurify）とコードの色分け（highlight.js）を含みます。
+外部の CDN に接続できない環境では、`md-pages-viewer.js` を自分のサーバーに置いて読み込みます。CSS はこのファイルに含まれているので、`<link>` は要りません。ファイルの大きさは約317KB（gzip で約99KB）で、Markdown の変換（marked）とサニタイズ（DOMPurify）とコードの色分け（highlight.js）を含みます。
 
 ビルドするプロジェクトでは npm からインストールします。
 
@@ -149,6 +149,7 @@ viewer.element.currentId = 'faq';
 - 本文のコードのかたまりの右上に、コードをコピーするボタンがあります。ふだんは見えず、コードにマウスを置く・Tab で移ると出ます（タッチの画面ではいつも薄く出ます）。押すとそのコードをコピーし、「コピーしました」を1.5秒ほど出します。出したくないときは `codeCopyButton` に `false` を指定します
 - 言語を書いたコードのかたまり（```js など）は、言語に合わせて色分けします。対応する言語は HTML・CSS・JavaScript・TypeScript・JSON・bash・シェル・PowerShell・Python・SQL・YAML・Markdown・diff・PHP・Java・C#・Go・Ruby・ini の19で、別名（js・ts・html・sh・yml・md・py・cs・rb・ps1 など）でも書けます。言語を書いていないもの・ほかの言語は色を付けません。ダークの画面では暗い背景向けの色にします。色を付けたくないときは `codeHighlight` に `false` を指定します
 - 本文に ```mermaid で書いた図（流れ図・順番の図など）は、[Mermaid](https://mermaid.js.org/) で描いた図にします。Mermaid はとても大きいので本ライブラリには含めず、図のあるページを開いたときだけ jsDelivr から読み込みます（同じ URL からは1回だけ）。描くまでは「図を読み込んでいます…」と出します。読み込めないとき（外につながらない、CSP で止められているなど）や、図の書き方に誤りがあるときは、コードのまま出して、コンソールに警告を出します。組み込み先がダークのときは暗い色で描き、明暗が変わると描き直します。読み込む先は `mermaidSrc` で変えられ、`false` を指定すると図にしません
+- 本文に ```drawio で draw.io の図の中身（.drawio のファイルをテキストで開いた中身や、draw.io の「その他 › 図を編集」に出る中身。draw.io が保存する圧縮した形のままでもかまいません）を書くと、その図を出します。draw.io の公式のビューアーを、図のあるページを開いたときだけ読み込みます（約5MB、gzip で約1.1MB。初めての1回は数秒かかります）。組み込み先のページに影響しないよう、ページの見えない枠（iframe）の中で描き、描いた図だけを本文に写します。図は本文の幅に合わせて縮み、押す（Enter でも）と画面いっぱいにもとの大きさで出します。ファイルに2つ以上のページがあるときは、図の上のページの名前のタブ（← → でも移れます）で切り替えます。暗い画面では暗い色になり、印刷では全部のページを並べて出します。検索では、図の中の文字（ラベルとページの名前）だけを探します。読み込めないときや、中身に誤りがあるときは、コードのまま出して、コンソールに警告を出します。読み込む先は `drawioSrc` で変えられ、`false` を指定すると図にしません
 - 本文を少しでも下へスクロールすると、本文の列の右下に、ページの先頭へ戻る丸いボタンが出ます。まわりの輪は、ページのどこまで下へ来たかを示します。押すと、ページの先頭へなめらかに戻り、ページの見出しに移ります。ボタンは前後のページの下に置き場を持つので、いちばん下までスクロールしても、前後のページには重なりません。出したくないときは `backToTopButton` に `false` を指定します
 - 本文の `<details>` は、押すと開く枠のカードになります（下の「折りたたみ」を参照）
 - ツールバーの右（検索欄の右）に、PDF と Markdown のアイコンのボタンが出ます（PDF は本文のあるページと子ページ一覧のページ、Markdown は本文のあるページだけ）。PDF のボタンを押すと、印刷する範囲のメニューが出ます。「このページ」は、そのページだけを新しいタブに出して印刷の画面を開きます。「「（親のページ）」のページをまとめて」（子ページのあるページや子ページ一覧のページでは、そのページの下）と「すべてのページ」は、表紙（名前・ページ数・日付）と目次を付け、ページごとに改ページした1つの文書を新しいタブに出して、印刷の画面を開きます（`src` のページは取得してから出します。本文の中のほかのページへのリンクは、文書の中のそのページへ移ります）。印刷先で「PDF として保存」を選ぶと PDF のファイルになります。ページが1つだけのときは、メニューを出さずにそのページを印刷します。Markdown のボタンは、そのページの Markdown を「ページ名.md」でダウンロードします（画像のファイルは入りません）。ボタンを出したくないときは、オプションの `printButton`・`markdownButton` に `false` を指定します（片方だけでも指定できます）
@@ -176,6 +177,7 @@ viewer.element.currentId = 'faq';
 | `codeCopyButton` | `code-copy-button` | boolean | `false`（属性は `"false"`）で、本文のコードのかたまりのコピーボタンを出しません（初期値は出す）。「画面」を参照 |
 | `codeHighlight` | `code-highlight` | boolean | `false`（属性は `"false"`）で、本文のコードを言語に合わせて色分けしません（初期値は色分けする）。「画面」を参照 |
 | `mermaidSrc` | `mermaid-src` | string / false | 本文の図（```mermaid）を描く Mermaid の ES モジュールの URL です（初期値は `https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.esm.min.mjs`）。外につながらない環境では、npm の `mermaid` パッケージの `dist` フォルダーを自分のサーバーに置き、その中の `mermaid.esm.min.mjs` の URL を指定します。`false`（属性は `"false"`）で図にせず、コードのまま出します。「画面」を参照 |
+| `drawioSrc` | `drawio-src` | string / false | 本文の draw.io の図（```drawio）を描く、draw.io の公式のビューアー（`viewer-static.min.js`）の URL です（初期値は `https://viewer.diagrams.net/js/viewer-static.min.js`）。外につながらない環境では、[draw.io のリポジトリ](https://github.com/jgraph/drawio)の `src/main/webapp` の中身（`js`・`stencils`・`shapes`・`img` など）を自分のサーバーに置き、その中の `js/viewer-static.min.js` の URL を指定します。図形の定義や画像は、ビューアーの `js` の1つ上のフォルダーから取ります。`false`（属性は `"false"`）で図にせず、コードのまま出します。「画面」を参照 |
 | `searchSrc` | `search-src` | boolean | `false`（属性は `"false"`）で、検索のために `src` のページの本文を取得せず、`src` のページはページ名と `description` だけを探します（初期値は取得する）。「画面」を参照 |
 | `backToTopButton` | `back-to-top-button` | boolean | `false`（属性は `"false"`）で、本文の列の右下の上へ戻るボタンを出しません（初期値は出す）。「画面」を参照 |
 | `arrowKeys` | `arrow-keys` | boolean | `false`（属性は `"false"`）で、← → キーで前後のページへ移らず、「前へ」「次へ」の横のキーの印も出しません（初期値は使う）。「画面」を参照 |
@@ -300,6 +302,7 @@ viewer.texts = {
 | `pager`・`previous`・`next` | 前後のページ（読み上げ用の名前と、前・次の文字） | 前後のページ・前へ・次へ |
 | `calloutNote`・`calloutTip`・`calloutImportant`・`calloutWarning`・`calloutCaution` | 注意・ヒントの囲みの見出し | 補足・ヒント・重要・注意・警告 |
 | `zoomImage` | 押すと拡大する本文の画像の読み上げ用の名前（関数。画像の代わりの文字を受け取る。ないときは空の文字） | 画像を拡大：（代わりの文字）・画像を拡大 |
+| `zoomDiagram` | 押すと拡大する draw.io の図の読み上げ用の名前（関数。ページの名前を受け取る） | 図を拡大：（ページの名前） |
 | `zoomed`・`zoomClose` | 画像の拡大の表示の読み上げ用の名前と、閉じるボタン | 拡大した画像・閉じる |
 | `copyLink` | 見出しへのリンクをコピーするボタンの名前（関数。見出しの文字を受け取る） | 「（見出し）」へのリンクをコピー |
 | `linkCopied`・`copyFailed` | 見出しへのリンクをコピーしたとき・できなかったときの表示 | リンクをコピーしました・コピーできませんでした |
@@ -508,7 +511,10 @@ md-pages-viewer {
 | `feedback-thanks` | 答えた後のお礼 |
 | `heading-link-tip` | コピーしたときにボタンの横に出る「リンクをコピーしました」 |
 | `code-copy-button` | 本文のコードのかたまりの右上の、コードをコピーするボタン |
-| `diagram` | 本文の図（```mermaid）の枠 |
+| `diagram` | 本文の図（```mermaid・```drawio）の枠 |
+| `diagram-tabs` | draw.io の図のページの名前のタブの並び（ページが2つ以上のとき） |
+| `diagram-tab` | そのタブ |
+| `diagram-page` | draw.io の図の各ページ（押すと拡大） |
 | `code-copy-tip` | コピーしたときにボタンの横に出る「コピーしました」 |
 | `back-to-top-button` | 本文の列の右下の、ページの先頭へ戻るボタン |
 | `details-buttons` | 本文の最初の折りたたみの上の、「すべて開く」「すべて閉じる」のボタンの並び |
@@ -516,6 +522,7 @@ md-pages-viewer {
 | `image-zoom` | 本文の画像の拡大の表示（画面全体）。後ろを暗くする部分は `::part(image-zoom)::backdrop` で変えられます |
 | `image-zoom-image` | 拡大した画像 |
 | `image-zoom-caption` | 拡大した画像の下の代わりの文字 |
+| `image-zoom-diagram` | 拡大した draw.io の図の枠 |
 | `image-zoom-close` | 拡大の表示の閉じるボタン |
 | `pager` | 本文の最後の前後のページ |
 | `pager-link` | 前後のページの各リンク。前は `previous`、次は `next` も付きます |
@@ -567,10 +574,13 @@ Markdown を変換した HTML は、画面に入れる前に DOMPurify でサニ
 
 本文に図（```mermaid）があるページでは、図を描くために Mermaid を外から（初期値は jsDelivr から）読み込んで実行します。Mermaid はいちばん厳しい設定（`securityLevel: 'strict'`）で使い、描いた図もサニタイズします。読み込ませたくないときは、`mermaidSrc` に `false` か、自分のサーバーに置いた Mermaid の URL を指定してください。
 
+本文に draw.io の図（```drawio）があるページでは、図を描くために draw.io の公式のビューアーを外から（初期値は diagrams.net から）読み込み、ページの見えない枠（iframe）の中で実行します。描いた図だけを本文に写し、それもサニタイズします。図に使われている図形によっては、ビューアーがその定義を同じ場所（ビューアーの `js` の1つ上のフォルダー）から取りに行きます（図の中身は送りません）。読み込ませたくないときは、`drawioSrc` に `false` か、自分のサーバーに置いたビューアーの URL を指定してください。
+
 Content Security Policy を使うページでも動きます。
 
 - `style-src` に `'unsafe-inline'` がなくても CSS は効きます
 - 図（```mermaid）を描くには、`script-src` で Mermaid の読み込み先（初期値は `https://cdn.jsdelivr.net`）を許可します。許可しないときは、図をコードのまま出します
+- draw.io の図を描くには、`script-src` でビューアーの読み込み先（初期値は `https://viewer.diagrams.net`）を許可します。Trusted Types を強制するページでは、ビューアーが動かないので、draw.io の図はコードのまま出します
 - Trusted Types を強制するページでは、`md-pages-viewer` という名前のポリシーを1つ使います。`trusted-types` ディレクティブで許可する名前を限定している場合は、この名前を追加してください
 
 ```text

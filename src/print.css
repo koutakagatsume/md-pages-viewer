@@ -176,3 +176,27 @@
     margin-top: 48px;
   }
 }
+
+/* A draw.io diagram is printed with all its pages, one under another, each
+   with its name when there are two or more; not its tabs. */
+.mpv-drawio-tabs {
+  display: none !important;
+}
+
+.mpv-drawio-panel[hidden] {
+  display: block !important;
+}
+
+.mpv-drawio:has(.mpv-drawio-tabs) .mpv-drawio-panel + .mpv-drawio-panel,
+.mpv-drawio[data-mpv-pages] .mpv-drawio-panel + .mpv-drawio-panel {
+  margin-top: 16px;
+}
+
+.mpv-drawio:has(.mpv-drawio-tabs) .mpv-drawio-panel::before,
+.mpv-drawio[data-mpv-pages] .mpv-drawio-panel::before {
+  content: attr(data-mpv-name);
+  display: block;
+  margin: 0 0 8px;
+  font-weight: 600;
+  text-align: left;
+}
