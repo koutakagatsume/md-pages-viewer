@@ -2,6 +2,8 @@
 
 開いている Markdown をエディターの横に目次付きでプレビューする VS Code の拡張機能です。表示には、Web ページに Markdown の文書を組み込むライブラリ [md-pages-viewer](https://github.com/koutakagatsume/md-pages-viewer) を使っています。
 
+![左に Markdown のエディター、右に目次付きのプレビューを並べた VS Code の画面](https://raw.githubusercontent.com/koutakagatsume/md-pages-viewer/main/vscode/images/preview-dark.png)
+
 ## できること
 
 - エディターの横にプレビューを開き、右に目次を表示します。目次では今読んでいる見出しを強調します。
@@ -13,6 +15,14 @@
 - 表、コードの色付け、`> [!NOTE]` などの注記、相対パスの画像、Mermaid と draw.io の図を表示します。
 - プレビューだけを白か黒で表示できます。エディターのテーマはそのままです。
 - 画面の文言は、VS Code の表示言語に合わせて、日本語・英語・中国語（簡体字・繁体字）・韓国語で表示します。
+
+表に行を書き足すと、プレビューは読んでいる所のまま新しくなります。
+
+![エディターで表に行を書き足すと、プレビューの表にもその行が増える様子](https://raw.githubusercontent.com/koutakagatsume/md-pages-viewer/main/vscode/images/edit.gif)
+
+用語集の見出しへのリンクを押すと、エディターに用語集が開き、プレビューもその見出しへ移ります。
+
+![プレビューのリンクを押すと、エディターに用語集が開き、プレビューが「予約枠」の見出しへ移る様子](https://raw.githubusercontent.com/koutakagatsume/md-pages-viewer/main/vscode/images/link.gif)
 
 ## 使い方
 
@@ -28,6 +38,8 @@
 プレビューのタブを選ぶと、右上に明るさのボタンが表示されます。押すたびにプレビューが白と黒で切り替わります。選んだ明るさは設定の `mdPagesViewer.colorScheme` に保存されるため、次に開いたときも同じ明るさで表示します。
 
 VS Code のテーマと同じ明るさに戻すと、設定も「VS Code のテーマに合わせる」に戻ります。
+
+![VS Code はダークのまま、プレビューだけを白にした画面](https://raw.githubusercontent.com/koutakagatsume/md-pages-viewer/main/vscode/images/preview-light.png)
 
 ## 設定
 
