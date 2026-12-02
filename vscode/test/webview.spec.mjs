@@ -319,6 +319,45 @@ test('[明るさ] ツールバーの検索の欄の右に、明るさのボタ�
   await expect(button).toHaveAttribute('title', 'Show Preview in Dark');
 });
 
+test('[検索] プレビューを選んでいるときの Ctrl+F で、検索の欄へ移る（欄に語があれば選ぶ）。Shift や Alt と一緒のとき、F だけのときは移らない', async ({ page }) => {
+  const { viewer } = await openPreview(page);
+  await update(page, DESIGN);
+  await expect(viewer.locator('.mpv-content h1')).toBeVisible();
+  const search = viewer.locator('.mpv-search');
+  const inSearch = () => viewer.evaluate((el) => el.shadowRoot.activeElement?.classList.contains('mpv-search') ?? false);
+  // VS Code の Webview の土台と同じく、ページの処理のあとで、キーが止められたか（preventDefault）を見る
+  await page.evaluate(() => window.addEventListener('keydown', (e) => (window.__prevented = e.defaultPrevented)));
+  const prevented = () => page.evaluate(() => window.__prevented);
+  const body = viewer.locator('.mpv-content p').first();
+  // 読み上げにも、ライブラリの「/」と並べて知らせる（テストは Windows で動かす）
+  await expect(search).toHaveAttribute('aria-keyshortcuts', '/ Control+F');
+
+  // 移らないキー：F だけ、Ctrl+Shift+F（VS Code のフォルダーを指定して検索）、Ctrl+Alt+F
+  await body.click();
+  for (const key of ['f', 'Control+Shift+F', 'Control+Alt+f']) {
+    await page.keyboard.press(key);
+    expect(await inSearch(), key).toBe(false);
+    expect(await prevented(), key).toBe(false);
+  }
+
+  // 本文を読んでいるときの Ctrl+F：検索の欄へ移り、キーは止める
+  await page.keyboard.press('Control+f');
+  expect(await inSearch()).toBe(true);
+  expect(await prevented()).toBe(true);
+
+  // 語を入れて本文に戻ったあとの Ctrl+F：欄へ戻り、入れていた語を選ぶ
+  await page.keyboard.type('予約');
+  await body.click();
+  expect(await inSearch()).toBe(false);
+  await page.keyboard.press('Control+f');
+  expect(await inSearch()).toBe(true);
+  expect(await search.evaluate((input) => [input.value, input.selectionStart, input.selectionEnd])).toEqual(['予約', 0, 2]);
+  // 欄にいるときの Ctrl+F も、語を選び直す
+  await search.evaluate((input) => input.setSelectionRange(2, 2));
+  await page.keyboard.press('Control+f');
+  expect(await search.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([0, 2]);
+});
+
 test('[図] diagrams が off のときは、Mermaid と draw.io をネットから読み込まず（CSP でも許さず）、コードのまま表示する', async ({ page }) => {
   const { viewer, requests, problems } = await openPreview(page, { diagrams: false });
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');

@@ -160,6 +160,39 @@
     schemeButton.replaceChildren(next === 'light' ? SUN() : MOON());
   }
 
+  // ---- Ctrl+F（Mac は Cmd+F）で検索の欄へ ----
+  // ライブラリは、Web ページでは Ctrl+F をブラウザーのページ内検索に任せ、検索の欄へは「/」で移す。
+  // Webview にはページ内検索がない（VS Code は、Ctrl+F でブラウザーの検索が開かないように止めて、
+  // VS Code のキーの割り当てに渡すだけ）ので、プレビューを選んでいるときの Ctrl+F は検索の欄へ移す。
+  // 欄に語が入っていれば、その語を選ぶ（続けて打つと、書き替えられる）。
+  const MAC = /^(Mac|iPhone|iPad)/.test(navigator.platform);
+
+  function isFindKey(event) {
+    const modifier = MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    // F の判定は、VS Code の Webview の土台と同じ（keyCode 70）
+    return modifier && !event.altKey && !event.shiftKey && !event.isComposing && event.keyCode === 70;
+  }
+
+  function addFindKey() {
+    const search = viewer.shadowRoot?.querySelector('.mpv-search');
+    if (!search) return;
+    // 読み上げにも、使えるキーを知らせる（ライブラリが入れている「/」に足す）
+    const keys = (search.getAttribute('aria-keyshortcuts') || '').split(' ').filter(Boolean);
+    search.setAttribute('aria-keyshortcuts', [...keys, MAC ? 'Meta+F' : 'Control+F'].join(' '));
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (!isFindKey(event)) return;
+        search.focus();
+        // 大きく出した図の上など、欄へ移れないときは何もしない
+        if (viewer.shadowRoot.activeElement !== search) return;
+        event.preventDefault();
+        search.select();
+      },
+      true,
+    );
+  }
+
   // プレビューの明るさ：白・黒を選んだときは body に印を付け、VS Code に合わせるときは外す。
   // ビューアーは body の属性が変わると明暗を見直し、Mermaid の図もその色で描き直す。
   function setScheme(scheme) {
@@ -256,5 +289,6 @@
   }
 
   addSchemeButton();
+  addFindKey();
   vscode.postMessage({ type: 'ready' });
 })();
