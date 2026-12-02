@@ -1,0 +1,54 @@
+# VS Code の拡張機能（vscode/）を Marketplace に公開する。
+# vscode/package.json の version を上げて main にプッシュすると、ライブラリをビルドし、拡張機能の
+# テスト（npm run test:vscode）を通してから公開する。version を上げていないとき（Marketplace にもうある版）は
+# 公開しない（--skip-duplicate）。Actions の画面から手で動かすこともできる。
+# 公開は Marketplace の Trusted Publishing（OpenID Connect）で行うので、トークンは使わない。
+# Marketplace の管理画面（パブリッシャー koutakagatsume の Trusted Publishing）に、このリポジトリ・
+# このファイルの名前（vscode-publish.yml）・下の環境の名前（vscode-marketplace）を登録しておく。
+name: VS Code の拡張機能を Marketplace に公開
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - vscode/package.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vscode-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: vscode-marketplace
+      url: https://marketplace.visualstudio.com/items?itemName=koutakagatsume.md-pages-viewer
+    permissions:
+      contents: read
+      # Trusted Publishing で、Marketplace に GitHub の ID トークンを渡すため
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vscode/package-lock.json
+      - name: ライブラリの依存を入れる
+        run: npm ci
+      - name: 拡張機能の依存（vsce）を入れる
+        run: npm ci
+        working-directory: vscode
+      - name: テストで使う Edge を入れる
+        run: npx playwright install --with-deps msedge
+      - name: ライブラリをビルドして写し、拡張機能のテストを通す
+        run: npm run test:vscode
+      - name: Marketplace に公開する（もうある版なら何もしない）
+        run: npx vsce publish --oidc --skip-duplicate
+        working-directory: vscode
