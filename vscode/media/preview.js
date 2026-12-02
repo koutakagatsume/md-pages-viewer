@@ -100,6 +100,66 @@
     else if (data.type === 'reveal') keep(headingAnchor(data.hash));
   });
 
+  // ---- ツールバーの明るさのボタン ----
+  // 検索の欄の右（目次の開閉の左）に、ツールバーのほかのボタンと同じ見た目で置く。
+  // 今が黒なら太陽（押すと白）、今が白なら月（押すと黒）。押すと拡張機能に知らせ、
+  // 拡張機能が設定に覚えてから、scheme の知らせで明るさを返す（タブの右上のボタンと同じ流れ）。
+  const SCHEME_LABELS = {
+    ja: { light: 'プレビューを白で表示', dark: 'プレビューを黒で表示' },
+    en: { light: 'Show Preview in Light', dark: 'Show Preview in Dark' },
+    'zh-CN': { light: '以浅色显示预览', dark: '以深色显示预览' },
+    'zh-TW': { light: '以淺色顯示預覽', dark: '以深色顯示預覽' },
+    ko: { light: '미리 보기를 밝게 표시', dark: '미리 보기를 어둡게 표시' },
+  };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  // ライブラリのアイコンと同じ描き方（24 の枠・18px・線の太さ 1.8・丸い端）
+  function icon(shapes) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    const base = { viewBox: '0 0 24 24', width: '18', height: '18', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' };
+    for (const [name, value] of Object.entries(base)) svg.setAttribute(name, value);
+    for (const [tag, attributes] of shapes) {
+      const shape = document.createElementNS(SVG_NS, tag);
+      for (const [name, value] of Object.entries(attributes)) shape.setAttribute(name, value);
+      svg.append(shape);
+    }
+    return svg;
+  }
+  const SUN = () => icon([['circle', { cx: '12', cy: '12', r: '4' }], ['path', { d: 'M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4' }]]);
+  const MOON = () => icon([['path', { d: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z' }]]);
+  let schemeButton = null;
+
+  function addSchemeButton() {
+    const toolbar = viewer.shadowRoot?.querySelector('.mpv-toolbar');
+    if (!toolbar) return;
+    schemeButton = document.createElement('button');
+    schemeButton.type = 'button';
+    schemeButton.className = 'mpv-tool mpv-scheme-toggle';
+    schemeButton.setAttribute('part', 'scheme-toggle');
+    schemeButton.addEventListener('click', () => vscode.postMessage({ type: 'chooseScheme', scheme: schemeButton.dataset.next }));
+    toolbar.insertBefore(schemeButton, toolbar.querySelector('.mpv-print-button'));
+    // VS Code のテーマが替わったとき（body の class）と、白・黒を選んだとき（data-scheme）に、向きを直す
+    new MutationObserver(updateSchemeButton).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-scheme'] });
+    updateSchemeButton();
+  }
+
+  /** 今プレビューに出ている明るさ：白・黒を選んでいればそれ、なければ VS Code のテーマ。 */
+  function shownScheme() {
+    const chosen = document.body.dataset.scheme;
+    if (chosen === 'light' || chosen === 'dark') return chosen;
+    const light = document.body.classList.contains('vscode-light') || document.body.classList.contains('vscode-high-contrast-light');
+    return light ? 'light' : 'dark';
+  }
+
+  function updateSchemeButton() {
+    if (!schemeButton) return;
+    const next = shownScheme() === 'dark' ? 'light' : 'dark';
+    const labels = SCHEME_LABELS[locale] || SCHEME_LABELS.en;
+    schemeButton.dataset.next = next;
+    schemeButton.title = labels[next];
+    schemeButton.setAttribute('aria-label', labels[next]);
+    schemeButton.replaceChildren(next === 'light' ? SUN() : MOON());
+  }
+
   // プレビューの明るさ：白・黒を選んだときは body に印を付け、VS Code に合わせるときは外す。
   // ビューアーは body の属性が変わると明暗を見直し、Mermaid の図もその色で描き直す。
   function setScheme(scheme) {
@@ -195,5 +255,6 @@
     return null;
   }
 
+  addSchemeButton();
   vscode.postMessage({ type: 'ready' });
 })();

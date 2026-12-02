@@ -288,6 +288,37 @@ test('[明るさ] 白・黒を選んだまま開くと、本文が届く前か�
   await expect(viewer.locator('.mpv-diagram:not(.mpv-drawio) svg')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('[明るさ] ツールバーの検索の欄の右に、明るさのボタンを置く。押すと、今が黒なら白・白なら黒にする知らせ（chooseScheme）を拡張機能に送り、scheme の知らせやテーマが替わると向きを直す', async ({ page }) => {
+  const { viewer } = await openPreview(page, { theme: 'dark' });
+  await update(page, DESIGN);
+  await expect(viewer.locator('.mpv-content h1')).toBeVisible();
+  const tools = await viewer.evaluate((el) =>
+    [...el.shadowRoot.querySelector('.mpv-toolbar').children].filter((n) => !n.hidden && getComputedStyle(n).display !== 'none').map((n) => n.getAttribute('part')),
+  );
+  expect(tools).toEqual(['breadcrumb', 'search', 'scheme-toggle', 'toc-toggle']);
+  const button = viewer.locator('[part~="scheme-toggle"]');
+  // ほかのツールのボタンと同じ見た目
+  await expect(button).toHaveClass(/mpv-tool/);
+  // 今は黒：太陽で、押すと白
+  await expect(button).toHaveAttribute('title', 'Show Preview in Light');
+  await expect(button).toHaveAttribute('aria-label', 'Show Preview in Light');
+  await expect(button.locator('svg circle')).toHaveCount(1);
+  await button.click();
+  expect(await sent(page)).toEqual([{ type: 'chooseScheme', scheme: 'light' }]);
+  // 拡張機能が設定に覚えて、明るさを返すと、月（押すと黒）になる
+  await post(page, { type: 'scheme', scheme: 'light' });
+  await expect(button).toHaveAttribute('title', 'Show Preview in Dark');
+  await expect(button.locator('svg circle')).toHaveCount(0);
+  await page.evaluate(() => (window.__sent.length = 0));
+  await button.click();
+  expect(await sent(page)).toEqual([{ type: 'chooseScheme', scheme: 'dark' }]);
+  // テーマに合わせる（auto）に戻したあと、VS Code のテーマがライトに替わったら、月（押すと黒）
+  await post(page, { type: 'scheme', scheme: 'auto' });
+  await expect(button).toHaveAttribute('title', 'Show Preview in Light');
+  await page.evaluate(() => (document.body.className = 'vscode-light'));
+  await expect(button).toHaveAttribute('title', 'Show Preview in Dark');
+});
+
 test('[図] diagrams が off のときは、Mermaid と draw.io をネットから読み込まず（CSP でも許さず）、コードのまま表示する', async ({ page }) => {
   const { viewer, requests, problems } = await openPreview(page, { diagrams: false });
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
@@ -330,6 +361,12 @@ test('[文言] package.json の %…% と、実行中に出す文言（vscode.l1
   for (const lang of ['ja', 'zh-cn', 'zh-tw', 'ko']) {
     const bundle = JSON.parse(readFileSync(new URL(`l10n/bundle.l10n.${lang}.json`, EXT), 'utf8'));
     expect(strings.filter((s) => !bundle[s]), lang).toEqual([]);
+  }
+  // プレビューの中の明るさのボタンの文言は、タブの右上のボタン（コマンドの名前）と同じ
+  const preview = readFileSync(new URL('media/preview.js', EXT), 'utf8');
+  for (const name of nlsFiles) {
+    const nls = JSON.parse(readFileSync(new URL(name, EXT), 'utf8'));
+    expect([nls['command.showLight'], nls['command.showDark']].filter((s) => !preview.includes(`'${s}'`)), name).toEqual([]);
   }
   const commands = pkg.contributes.commands.map((c) => c.command);
   const menuCommands = Object.values(pkg.contributes.menus).flat().map((m) => m.command);

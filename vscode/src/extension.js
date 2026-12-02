@@ -20,7 +20,8 @@ function activate(context) {
   extension = context;
   context.subscriptions.push(
     vscode.commands.registerCommand('mdPagesViewer.openPreviewToSide', (uri) => open(uri)),
-    // プレビューの右上のボタン：プレビューだけを白・黒にする（エディターのテーマはそのまま）
+    // プレビューのタブの右上のボタン：プレビューだけを白・黒にする（エディターのテーマはそのまま）。
+    // プレビューの中のツールバーのボタンは、Webview から chooseScheme の知らせで届く。
     vscode.commands.registerCommand('mdPagesViewer.showLight', () => chooseScheme('light')),
     vscode.commands.registerCommand('mdPagesViewer.showDark', () => chooseScheme('dark')),
     vscode.workspace.onDidChangeTextDocument((event) => {
@@ -137,6 +138,9 @@ async function onMessage(message) {
     openExternal(message.href);
   } else if (message.type === 'openFile') {
     await openFile(message.path);
+  } else if (message.type === 'chooseScheme' && (message.scheme === 'light' || message.scheme === 'dark')) {
+    // プレビューの中のツールバーの明るさのボタン（タブの右上のボタンと同じ）
+    await chooseScheme(message.scheme);
   }
 }
 
