@@ -1,0 +1,12 @@
+{
+  "displayName": "md-pages-viewer: 목차가 있는 Markdown 미리 보기",
+  "description": "열려 있는 Markdown을 목차, Mermaid 및 draw.io 다이어그램과 함께 편집기 옆에 미리 봅니다. md-pages-viewer를 사용합니다.",
+  "command.openPreviewToSide": "목차가 있는 미리 보기를 옆에 열기",
+  "command.showLight": "미리 보기를 밝게 표시",
+  "command.showDark": "미리 보기를 어둡게 표시",
+  "config.colorScheme": "미리 보기의 밝기입니다. 편집기 테마와 별도로 미리 보기만 밝게 또는 어둡게 할 수 있습니다. 미리 보기 오른쪽 위의 버튼으로도 전환할 수 있습니다.",
+  "config.colorScheme.auto": "VS Code 테마에 맞춤",
+  "config.colorScheme.light": "밝게",
+  "config.colorScheme.dark": "어둡게",
+  "config.diagrams": "언어가 `mermaid` 및 `drawio`인 코드 블록을 다이어그램으로 그립니다. Mermaid는 cdn.jsdelivr.net에서, draw.io 뷰어는 viewer.diagrams.net에서 불러옵니다. 끄면 다이어그램을 위해 아무것도 불러오지 않고 코드로 표시합니다."
+}

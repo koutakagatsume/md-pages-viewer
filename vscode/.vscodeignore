@@ -1,0 +1,11 @@
+# 拡張機能のパッケージ（.vsix）に入れないもの
+.gitignore
+scripts/**
+test/**
+images/**
+!images/icon.png
+node_modules/**
+package-lock.json
+playwright.config.mjs
+*.vsix
+test-results/**

@@ -1,0 +1,57 @@
+/* プレビューの Webview：ビューアーを画面いっぱいに置き、色と字体を VS Code のテーマに合わせる。 */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* 色は、ふだんは VS Code のテーマの色 */
+body {
+  --preview-bg: var(--vscode-editor-background);
+  --preview-fg: var(--vscode-editor-foreground);
+  --preview-link: var(--vscode-textLink-foreground);
+  --preview-border: var(--vscode-panel-border);
+  background: var(--preview-bg);
+  color: var(--preview-fg);
+}
+
+/* テーマの明暗を、ビューアーのライト・ダークの切り替えに渡す */
+body.vscode-light,
+body.vscode-high-contrast-light {
+  color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast {
+  color-scheme: dark;
+}
+
+/* プレビューだけ白・黒にしたとき（右上のボタンか設定で選ぶ）：テーマの色は使わない。
+   上のテーマの明暗より強くする（html を付けて詳しさを上げる）。 */
+html body[data-scheme='light'] {
+  color-scheme: light;
+  --preview-bg: #ffffff;
+  --preview-fg: #1f2328;
+  --preview-link: #0969da;
+  --preview-border: #d1d9e0;
+}
+
+html body[data-scheme='dark'] {
+  color-scheme: dark;
+  --preview-bg: #1f1f1f;
+  --preview-fg: #cccccc;
+  --preview-link: #4daafc;
+  --preview-border: #3c3c3c;
+}
+
+md-pages-viewer {
+  height: 100vh;
+  --mpv-font-family: var(--vscode-font-family);
+  --mpv-font-size: 14px;
+  --mpv-color-text: var(--preview-fg);
+  --mpv-color-bg: var(--preview-bg);
+  --mpv-color-accent: var(--preview-link);
+  --mpv-color-border: var(--preview-border);
+}

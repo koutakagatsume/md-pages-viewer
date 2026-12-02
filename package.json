@@ -45,7 +45,8 @@
     "serve": "node scripts/serve.mjs",
     "test": "npm run test:unit && npm run test:e2e",
     "test:unit": "node --test \"test/unit/*.test.mjs\"",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:vscode": "node vscode/scripts/copy-viewer.mjs && playwright test --config vscode/playwright.config.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

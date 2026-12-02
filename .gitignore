@@ -2,3 +2,6 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+# VS Code の拡張機能：ビルドで写すライブラリと、作ったパッケージ
+vscode/media/vendor/
+vscode/*.vsix

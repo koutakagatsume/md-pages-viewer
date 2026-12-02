@@ -1,0 +1,134 @@
+{
+  "name": "md-pages-viewer",
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "version": "0.1.0",
+  "publisher": "koutakagatsume",
+  "license": "MIT",
+  "author": "Kota Kagatsume",
+  "icon": "images/icon.png",
+  "homepage": "https://github.com/koutakagatsume/md-pages-viewer/tree/main/vscode#readme",
+  "bugs": "https://github.com/koutakagatsume/md-pages-viewer/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/koutakagatsume/md-pages-viewer.git",
+    "directory": "vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "markdown",
+    "preview",
+    "toc",
+    "table of contents",
+    "mermaid",
+    "drawio"
+  ],
+  "main": "./src/extension.js",
+  "l10n": "./l10n",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "mdPagesViewer.openPreviewToSide",
+        "title": "%command.openPreviewToSide%",
+        "category": "md-pages-viewer",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "mdPagesViewer.showLight",
+        "title": "%command.showLight%",
+        "category": "md-pages-viewer",
+        "icon": "$(color-mode)"
+      },
+      {
+        "command": "mdPagesViewer.showDark",
+        "title": "%command.showDark%",
+        "category": "md-pages-viewer",
+        "icon": "$(color-mode)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "mdPagesViewer.openPreviewToSide",
+          "when": "editorLangId == markdown && !notebookEditorFocused",
+          "group": "navigation"
+        },
+        {
+          "command": "mdPagesViewer.showLight",
+          "when": "activeWebviewPanelId == 'mdPagesViewer.preview' && !mdPagesViewer.previewIsLight",
+          "group": "navigation"
+        },
+        {
+          "command": "mdPagesViewer.showDark",
+          "when": "activeWebviewPanelId == 'mdPagesViewer.preview' && mdPagesViewer.previewIsLight",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "mdPagesViewer.openPreviewToSide",
+          "when": "resourceLangId == markdown",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "mdPagesViewer.openPreviewToSide",
+          "when": "editorLangId == markdown"
+        },
+        {
+          "command": "mdPagesViewer.showLight",
+          "when": "!mdPagesViewer.previewIsLight"
+        },
+        {
+          "command": "mdPagesViewer.showDark",
+          "when": "mdPagesViewer.previewIsLight"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "md-pages-viewer",
+      "properties": {
+        "mdPagesViewer.colorScheme": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "light",
+            "dark"
+          ],
+          "enumDescriptions": [
+            "%config.colorScheme.auto%",
+            "%config.colorScheme.light%",
+            "%config.colorScheme.dark%"
+          ],
+          "default": "auto",
+          "markdownDescription": "%config.colorScheme%"
+        },
+        "mdPagesViewer.diagrams": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%config.diagrams%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node scripts/copy-viewer.mjs",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "^4.1.1"
+  }
+}

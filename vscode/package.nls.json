@@ -1,0 +1,12 @@
+{
+  "displayName": "md-pages-viewer: Markdown Preview with Table of Contents",
+  "description": "Preview the open Markdown file beside the editor, with a table of contents and Mermaid and draw.io diagrams. Built on md-pages-viewer.",
+  "command.openPreviewToSide": "Open Preview with Table of Contents to the Side",
+  "command.showLight": "Show Preview in Light",
+  "command.showDark": "Show Preview in Dark",
+  "config.colorScheme": "Brightness of the preview. Apart from the editor theme, the preview alone can be light or dark. The button at the top right of the preview switches it too.",
+  "config.colorScheme.auto": "Follow the VS Code theme",
+  "config.colorScheme.light": "Light",
+  "config.colorScheme.dark": "Dark",
+  "config.diagrams": "Draw code blocks in `mermaid` and `drawio` as diagrams. Mermaid is loaded from cdn.jsdelivr.net, and the draw.io viewer from viewer.diagrams.net. When off, nothing is loaded for diagrams and they are shown as code."
+}

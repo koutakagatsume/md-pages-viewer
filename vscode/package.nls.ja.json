@@ -1,0 +1,12 @@
+{
+  "displayName": "md-pages-viewer：目次付きの Markdown プレビュー",
+  "description": "開いている Markdown を、目次と Mermaid・draw.io の図付きで、エディターの横にプレビューします。md-pages-viewer を使っています。",
+  "command.openPreviewToSide": "目次付きのプレビューを横に開く",
+  "command.showLight": "プレビューを白で表示",
+  "command.showDark": "プレビューを黒で表示",
+  "config.colorScheme": "プレビューの明るさです。エディターのテーマとは別に、プレビューだけを白か黒にできます。プレビューの右上のボタンでも切り替えられます。",
+  "config.colorScheme.auto": "VS Code のテーマに合わせる",
+  "config.colorScheme.light": "白（明るい色）",
+  "config.colorScheme.dark": "黒（暗い色）",
+  "config.diagrams": "言語が `mermaid` と `drawio` のコードブロックを図にします。Mermaid は cdn.jsdelivr.net から、draw.io のビューアーは viewer.diagrams.net から読み込みます。オフにすると、図のための読み込みはせず、コードのまま表示します。"
+}

@@ -1,0 +1,12 @@
+{
+  "displayName": "md-pages-viewer：带目录的 Markdown 预览",
+  "description": "在编辑器旁预览打开的 Markdown，并显示目录以及 Mermaid 和 draw.io 图表。基于 md-pages-viewer。",
+  "command.openPreviewToSide": "在侧边打开带目录的预览",
+  "command.showLight": "以浅色显示预览",
+  "command.showDark": "以深色显示预览",
+  "config.colorScheme": "预览的明暗。可以不改变编辑器的主题，只将预览设为浅色或深色。也可以用预览右上角的按钮切换。",
+  "config.colorScheme.auto": "跟随 VS Code 主题",
+  "config.colorScheme.light": "浅色",
+  "config.colorScheme.dark": "深色",
+  "config.diagrams": "将语言为 `mermaid` 和 `drawio` 的代码块绘制为图表。Mermaid 从 cdn.jsdelivr.net 加载，draw.io 查看器从 viewer.diagrams.net 加载。关闭后不会为图表加载任何内容，按代码显示。"
+}
