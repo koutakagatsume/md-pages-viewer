@@ -181,6 +181,7 @@ viewer.element.currentId = 'faq';
 | `searchSrc` | `search-src` | boolean | `false`（属性は `"false"`）で、検索のために `src` のページの本文を取得せず、`src` のページはページ名と `description` だけを探します（初期値は取得する）。「画面」を参照 |
 | `backToTopButton` | `back-to-top-button` | boolean | `false`（属性は `"false"`）で、本文の列の右下の上へ戻るボタンを出しません（初期値は出す）。「画面」を参照 |
 | `arrowKeys` | `arrow-keys` | boolean | `false`（属性は `"false"`）で、← → キーで前後のページへ移らず、「前へ」「次へ」の横のキーの印も出しません（初期値は使う）。「画面」を参照 |
+| `sourceLines` | `source-lines` | boolean | `true`（属性は値なしか `"true"`）で、本文の一番上の塊（見出し・段落・箇条書き・表など）の要素に、Markdown の何行目から何行目に書いたかを `data-mpv-lines="開始-終了"` で付けます（初期値は付けない）。エディターで、本文の要素から元の Markdown の場所を探すときに使います。本文の HTML に書いた `data-mpv-lines` は使いません |
 
 `fetch` や `imageResolver` を使う場合は、`pages` を属性ではなくプロパティで、それらより後に設定してください。
 

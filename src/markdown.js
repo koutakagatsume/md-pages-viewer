@@ -2,13 +2,37 @@
 // convert, resolve image/link paths, then sanitize. Heading ids are added by
 // the caller after the result is inserted.
 
-import { Marked } from 'marked';
+import { Marked, Renderer } from 'marked';
 import createDOMPurify from 'dompurify';
 import { resolveSrcset } from './paths.js';
 import { highlightCode } from './highlight.js';
 
 const escapeHtml = (value) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// Where each block at the top of the body was written (sourceLines, spec 5.4):
+// "first-last", the lines of the Markdown counted from 1. The renderers below
+// put it on the block's first tag, after a key made for that one render, so
+// the body's own HTML cannot pass a value off as ours (renderMarkdown keeps
+// only the values with the key, and takes the key off).
+export const LINES_ATTRIBUTE = 'data-mpv-lines';
+const LINES = Symbol('lines');
+const BLOCKS_WITH_LINES = ['heading', 'paragraph', 'table', 'list', 'blockquote', 'code', 'hr', 'html'];
+// marked's own renderers, for the HTML the block would have had anyway.
+const plain = new Renderer();
+
+function withLines(type) {
+  return function render(token) {
+    const lines = token[LINES];
+    if (!lines) return false;
+    plain.options = this.options;
+    plain.parser = this.parser;
+    const html = plain[type](token);
+    // Only a block that starts with a tag of its own (an HTML block may start
+    // with a closing tag or a comment).
+    return html.replace(/^(\s*<[a-zA-Z][\w:-]*)(?=[\s/>])/, `$1 ${LINES_ATTRIBUTE}="${lines}"`);
+  };
+}
 
 const marked = new Marked({
   gfm: true,
@@ -20,8 +44,40 @@ const marked = new Marked({
       const alt = tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text;
       return `<img src="${escapeHtml(href)}" alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ''}>`;
     },
+    ...Object.fromEntries(BLOCKS_WITH_LINES.map((type) => [type, withLines(type)])),
   },
 });
+
+/**
+ * The HTML of the Markdown, with the lines of each block at the top (sourceLines).
+ * marked reads "\r\n" and "\r" as one line break, as the lines are counted here.
+ * Should a block's text not be found as written (marked joined it to the one
+ * before), the blocks from there on get no lines rather than wrong ones.
+ */
+function parseWithLines(markdown, key) {
+  const tokens = marked.lexer(markdown);
+  const src = markdown.replace(/\r\n|\r/g, '\n');
+  const breaks = (text) => (text.match(/\n/g) || []).length;
+  let offset = 0;
+  let line = 1;
+  for (const token of tokens) {
+    const start = src.indexOf(token.raw, offset);
+    if (start < 0) break;
+    line += breaks(src.slice(offset, start));
+    const body = token.raw.replace(/\n+$/, '');
+    if (body && BLOCKS_WITH_LINES.includes(token.type)) token[LINES] = `${key}${line}-${line + breaks(body)}`;
+    line += breaks(token.raw);
+    offset = start + token.raw.length;
+  }
+  return marked.parser(tokens);
+}
+
+/** A key for one render's line marks: nothing in the Markdown can know it. */
+function linesKey() {
+  const values = new Uint32Array(2);
+  crypto.getRandomValues(values);
+  return `${values[0].toString(36)}${values[1].toString(36)}:`;
+}
 
 // A page that enforces Trusted Types refuses plain strings for innerHTML.
 // The string only goes into an inert <template> (nothing runs or loads there)
@@ -117,18 +173,20 @@ const SHORT_CELL = 6;
  *   link: (href: string) => {type: string, id?: string, hash?: string, url?: string},
  *   pageHref: (id: string, hash: string) => string,
  * }} resolve
- * @param {{inert?: boolean, calloutLabels?: Record<string, string>, highlight?: boolean}} [options]
+ * @param {{inert?: boolean, calloutLabels?: Record<string, string>, highlight?: boolean, sourceLines?: boolean}} [options]
  *   inert: keep the result in the template's document, which has no browsing
  *   context, so nothing in it ever loads (for reading text only). Otherwise
  *   the result belongs to the page's document. calloutLabels: the heading of
  *   each kind of callout (note, tip, important, warning, caution), in the
  *   viewer's language; a kind not given is headed by its name. highlight:
- *   colour the code blocks whose language is known (spec 5.4).
+ *   colour the code blocks whose language is known (spec 5.4). sourceLines:
+ *   mark each block at the top with the lines it was written on (spec 5.4).
  * @returns {DocumentFragment}
  */
-export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels = {}, highlight = false } = {}) {
+export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels = {}, highlight = false, sourceLines = false } = {}) {
   const template = document.createElement('template');
-  template.innerHTML = trustedHtml(marked.parse(markdown));
+  const key = sourceLines ? linesKey() : null;
+  template.innerHTML = trustedHtml(key ? parseWithLines(markdown, key) : marked.parse(markdown));
   // Everything below works on this one tree and it is never serialized and
   // parsed again, so what we resolve is exactly what gets sanitized.
   const root = template.content.ownerDocument.createElement('div');
@@ -136,7 +194,11 @@ export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels
   if (highlight) highlightBlocks(root);
 
   for (const el of root.querySelectorAll('*')) {
-    for (const { name } of [...el.attributes]) if (name.startsWith(MARK)) el.removeAttribute(name);
+    for (const { name, value } of [...el.attributes]) {
+      if (!name.startsWith(MARK)) continue;
+      if (key && name === LINES_ATTRIBUTE && value.startsWith(key)) el.setAttribute(name, value.slice(key.length));
+      else el.removeAttribute(name);
+    }
     // Our parts are found by these class names; content must not pose as
     // them (class names ignore case in quirks mode).
     for (const name of [...el.classList]) if (name.toLowerCase().startsWith('mpv-')) el.classList.remove(name);
@@ -293,6 +355,7 @@ function makeCallouts(root, labels) {
     const box = doc.createElement('div');
     box.className = `mpv-callout mpv-callout-${type}`;
     box.setAttribute('part', `callout ${type}`);
+    if (quote.hasAttribute(LINES_ATTRIBUTE)) box.setAttribute(LINES_ATTRIBUTE, quote.getAttribute(LINES_ATTRIBUTE));
     const title = doc.createElement('p');
     title.className = 'mpv-callout-title';
     title.setAttribute('part', 'callout-title');

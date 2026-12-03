@@ -5,13 +5,13 @@ import css from './styles.css';
 import printCss from './print.css';
 import { buildModel, resolveInitialPage } from './pages.js';
 import { classifyLink, decodeFragment, headingId, pageUrl, resolveImage } from './paths.js';
-import { diagramFragment, drawioPages, drawioWords, renderMarkdown, safeImageUrl } from './markdown.js';
+import { LINES_ATTRIBUTE, diagramFragment, drawioPages, drawioWords, renderMarkdown, safeImageUrl } from './markdown.js';
 import { DEFAULT_LOCALE, findLocale, resolveTexts } from './texts.js';
 
 export const TAG = 'md-pages-viewer';
 
 // Every option: a property of the element, and of `new MdPagesViewer` (viewer.js).
-export const OPTION_KEYS = ['pages', 'currentId', 'baseUrl', 'imageResolver', 'fetch', 'urlParam', 'styles', 'locale', 'texts', 'feedback', 'printButton', 'markdownButton', 'searchMark', 'codeCopyButton', 'searchSrc', 'backToTopButton', 'arrowKeys', 'codeHighlight', 'mermaidSrc', 'drawioSrc'];
+export const OPTION_KEYS = ['pages', 'currentId', 'baseUrl', 'imageResolver', 'fetch', 'urlParam', 'styles', 'locale', 'texts', 'feedback', 'printButton', 'markdownButton', 'searchMark', 'codeCopyButton', 'searchSrc', 'backToTopButton', 'arrowKeys', 'codeHighlight', 'mermaidSrc', 'drawioSrc', 'sourceLines'];
 const ATTRIBUTES = {
   pages: 'pages',
   'current-id': 'currentId',
@@ -29,6 +29,7 @@ const ATTRIBUTES = {
   'code-highlight': 'codeHighlight',
   'mermaid-src': 'mermaidSrc',
   'drawio-src': 'drawioSrc',
+  'source-lines': 'sourceLines',
 };
 
 // How the words of a chosen search result are marked in the body (searchMark, spec 5.4).
@@ -76,6 +77,11 @@ function h(tag, props, ...children) {
   }
   element.append(...children);
   return element;
+}
+
+/** A box that takes the place of a block (a diagram's) keeps the lines it was written on (sourceLines, spec 5.4). */
+function keepLines(from, to) {
+  if (from.hasAttribute(LINES_ATTRIBUTE)) to.setAttribute(LINES_ATTRIBUTE, from.getAttribute(LINES_ATTRIBUTE));
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -594,7 +600,7 @@ export class MdPagesViewerElement extends HTMLElement {
     return Object.keys(ATTRIBUTES);
   }
 
-  #options = { pages: undefined, currentId: undefined, baseUrl: undefined, imageResolver: undefined, fetch: undefined, urlParam: undefined, styles: undefined, locale: undefined, texts: undefined, feedback: undefined, printButton: undefined, markdownButton: undefined, searchMark: undefined, codeCopyButton: undefined, searchSrc: undefined, backToTopButton: undefined, arrowKeys: undefined, codeHighlight: undefined, mermaidSrc: undefined, drawioSrc: undefined };
+  #options = { pages: undefined, currentId: undefined, baseUrl: undefined, imageResolver: undefined, fetch: undefined, urlParam: undefined, styles: undefined, locale: undefined, texts: undefined, feedback: undefined, printButton: undefined, markdownButton: undefined, searchMark: undefined, codeCopyButton: undefined, searchSrc: undefined, backToTopButton: undefined, arrowKeys: undefined, codeHighlight: undefined, mermaidSrc: undefined, drawioSrc: undefined, sourceLines: undefined };
   // The words on our parts (spec 5.10): made from locale and texts when first
   // needed, and again after either changes.
   #words = null;
@@ -961,6 +967,8 @@ export class MdPagesViewerElement extends HTMLElement {
   set mermaidSrc(value) { this.#setOption('mermaidSrc', value); }
   get drawioSrc() { return this.#options.drawioSrc; }
   set drawioSrc(value) { this.#setOption('drawioSrc', value); }
+  get sourceLines() { return this.#options.sourceLines; }
+  set sourceLines(value) { this.#setOption('sourceLines', value); }
   get styles() { return this.#options.styles; }
   set styles(value) {
     // Only the look changes, so it applies at once without drawing again.
@@ -1134,7 +1142,7 @@ export class MdPagesViewerElement extends HTMLElement {
     const switched = changed.has('currentId') && this.#openCurrentId();
     if (switched) return;
     if (changed.has('urlParam')) this.#rerenderNavigation();
-    if (changed.has('imageResolver') || changed.has('baseUrl') || changed.has('urlParam') || changed.has('codeHighlight') || changed.has('mermaidSrc') || changed.has('drawioSrc')) this.#rerenderBody();
+    if (changed.has('imageResolver') || changed.has('baseUrl') || changed.has('urlParam') || changed.has('codeHighlight') || changed.has('mermaidSrc') || changed.has('drawioSrc') || changed.has('sourceLines')) this.#rerenderBody();
     if (changed.has('feedback')) this.#renderFeedback();
   }
 
@@ -1531,7 +1539,7 @@ export class MdPagesViewerElement extends HTMLElement {
   }
 
   /** A page's Markdown as the viewer shows it (spec 5.4): images and links resolved, sanitized. */
-  #renderPageMarkdown(page, markdown, options) {
+  #renderPageMarkdown(page, markdown, options, { sourceLines = false } = {}) {
     return renderMarkdown(markdown, {
       image: (path) => {
         try {
@@ -1554,6 +1562,7 @@ export class MdPagesViewerElement extends HTMLElement {
         caution: this.#text('calloutCaution'),
       },
       highlight: this.#shownUnlessOff('codeHighlight'),
+      sourceLines,
     });
   }
 
@@ -1561,7 +1570,7 @@ export class MdPagesViewerElement extends HTMLElement {
     const options = this.#linkOptions();
     let fragment;
     try {
-      fragment = this.#renderPageMarkdown(page, markdown, options);
+      fragment = this.#renderPageMarkdown(page, markdown, options, { sourceLines: this.#sourceLinesOn() });
     } catch (error) {
       // Never leave the previous page's body under the new sidebar/breadcrumb.
       warn(`Could not render page "${page.id}": ${error.message}`);
@@ -2069,6 +2078,12 @@ export class MdPagesViewerElement extends HTMLElement {
   /** Whether the host asked for the question: the feedback option true, or the attribute (but not "false"). */
   #feedbackOn() {
     const value = this.#options.feedback;
+    return value === true || (typeof value === 'string' && value !== 'false');
+  }
+
+  /** Whether the host asked for the lines of the body's blocks (spec 5.4): sourceLines true, or the attribute (but not "false"). */
+  #sourceLinesOn() {
+    const value = this.#options.sourceLines;
     return value === true || (typeof value === 'string' && value !== 'false');
   }
 
@@ -2788,6 +2803,7 @@ export class MdPagesViewerElement extends HTMLElement {
     const boxes = codes.map((code) => {
       const pre = code.parentElement;
       const box = h('div', { class: 'mpv-diagram', part: 'diagram', 'aria-busy': 'true' }, h('span', { class: 'mpv-diagram-loading' }, this.#text('diagramLoading')));
+      keepLines(pre, box);
       pre.replaceWith(box);
       this.#diagrams.set(box, { pre, text: code.textContent.replace(/\n$/, '') });
       return box;
@@ -2907,6 +2923,7 @@ export class MdPagesViewerElement extends HTMLElement {
     const boxes = [...this.#ui.content.querySelectorAll('pre > code.language-drawio')].map((code) => {
       const pre = code.parentElement;
       const box = h('div', { class: 'mpv-diagram mpv-drawio', part: 'diagram', 'aria-busy': 'true' }, h('span', { class: 'mpv-diagram-loading' }, this.#text('diagramLoading')));
+      keepLines(pre, box);
       pre.replaceWith(box);
       this.#diagrams.set(box, { pre, text: code.textContent });
       return box;
