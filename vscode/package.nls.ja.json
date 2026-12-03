@@ -8,5 +8,6 @@
   "config.colorScheme.auto": "VS Code のテーマに合わせる",
   "config.colorScheme.light": "白（明るい色）",
   "config.colorScheme.dark": "黒（暗い色）",
-  "config.diagrams": "言語が `mermaid` と `drawio` のコードブロックを図にします。Mermaid は cdn.jsdelivr.net から、draw.io のビューアーは viewer.diagrams.net から読み込みます。オフにすると、図のための読み込みはせず、コードのまま表示します。"
+  "config.diagrams": "言語が `mermaid` と `drawio` のコードブロックを図にします。Mermaid は cdn.jsdelivr.net から、draw.io のビューアーは viewer.diagrams.net から読み込みます。オフにすると、図のための読み込みはせず、コードのまま表示します。",
+  "config.editInPreview": "プレビューから Markdown を直せるようにします。文・表のマス・コードをダブルクリックするとその場で直せ、右クリックで表を足したり、行と列を足したり消したりできます。Markdown には変えた文字だけを書き込み、エディターの元に戻すで戻せます。オフにすると、プレビューのダブルクリックと右クリックはふだんどおりです。"
 }

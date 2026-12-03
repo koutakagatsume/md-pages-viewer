@@ -8,5 +8,6 @@
   "config.colorScheme.auto": "跟隨 VS Code 佈景主題",
   "config.colorScheme.light": "淺色",
   "config.colorScheme.dark": "深色",
-  "config.diagrams": "將語言為 `mermaid` 和 `drawio` 的程式碼區塊繪製為圖表。Mermaid 從 cdn.jsdelivr.net 載入，draw.io 檢視器從 viewer.diagrams.net 載入。關閉後不會為圖表載入任何內容，以程式碼顯示。"
+  "config.diagrams": "將語言為 `mermaid` 和 `drawio` 的程式碼區塊繪製為圖表。Mermaid 從 cdn.jsdelivr.net 載入，draw.io 檢視器從 viewer.diagrams.net 載入。關閉後不會為圖表載入任何內容，以程式碼顯示。",
+  "config.editInPreview": "允許在預覽中修改 Markdown。按兩下文字、表格儲存格或程式碼即可就地修改，按右鍵可插入表格、新增或刪除列與欄。只將變更的字元寫入 Markdown，可在編輯器中復原。關閉後，預覽中的按兩下與按右鍵與平常相同。"
 }

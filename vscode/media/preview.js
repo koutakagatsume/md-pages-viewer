@@ -52,6 +52,8 @@
   viewer.markdownButton = false; // 中身はエディターにある
   viewer.locale = locale;
   viewer.styles = STYLES;
+  // 本文の塊に、元の Markdown の行の番号を付ける（プレビューから直すときに、元の場所を知るため）
+  viewer.sourceLines = true;
   if (!diagrams) {
     // 図は描かない（ネットから読み込まない）：コードのまま出す
     viewer.mermaidSrc = false;
@@ -60,6 +62,7 @@
   document.body.append(viewer);
 
   let base = null; // 本文の相対パスの基準（URL）
+  let editing = null; // プレビューから直す仕組み（edit.js）
   const scroller = () => viewer.shadowRoot?.querySelector('.mpv-main');
 
   // 本文のリンク：ほかのファイルへの相対パスはエディターで開き、外のサイトはブラウザーで開く。
@@ -68,6 +71,8 @@
     'click',
     (event) => {
       if (event.button !== 0) return;
+      // 直している所の中のリンクは開かない（文字のカーソルを動かすだけ）
+      if (event.composedPath().some((node) => node instanceof HTMLElement && node.isContentEditable)) return;
       const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
       if (!link || link.dataset.mpvToc !== undefined || ['page', 'hash'].includes(link.dataset.mpvLink)) return;
       const raw = link.getAttribute('href');
@@ -96,8 +101,12 @@
   window.addEventListener('message', ({ data }) => {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'scheme') setScheme(data.scheme);
-    else if (data.type === 'update') update(data);
-    else if (data.type === 'reveal') keep(headingAnchor(data.hash));
+    else if (data.type === 'update') {
+      editing?.update(data);
+      update(data);
+    } else if (data.type === 'reveal') keep(headingAnchor(data.hash));
+    else if (data.type === 'texts') editing?.setTexts(data.texts);
+    else if (data.type === 'editResult') editing?.result(data);
   });
 
   // ---- ツールバーの明るさのボタン ----
@@ -286,6 +295,12 @@
   function findHeading(id) {
     for (const heading of viewer.shadowRoot?.querySelectorAll(HEADINGS) ?? []) if (heading.id === id) return heading;
     return null;
+  }
+
+  // プレビューから直す仕組み（edit.js が先に読み込まれている）
+  if (typeof window.mdPagesViewerEditing === 'function') {
+    editing = window.mdPagesViewerEditing({ viewer, post: (message) => vscode.postMessage(message), mac: MAC });
+    viewer.styles = STYLES + editing.styles;
   }
 
   addSchemeButton();

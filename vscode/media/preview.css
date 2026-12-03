@@ -54,4 +54,89 @@ md-pages-viewer {
   --mpv-color-bg: var(--preview-bg);
   --mpv-color-accent: var(--preview-link);
   --mpv-color-border: var(--preview-border);
+  /* 直している所の枠の色 */
+  --edit-focus: var(--vscode-focusBorder, #0078d4);
+}
+
+/* プレビューから直すときの、右クリックのメニューと知らせ（edit.js）。色は VS Code のメニュー・通知に合わせる */
+.edit-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 200px;
+  max-width: min(360px, calc(100vw - 8px));
+  padding: 4px;
+  background: var(--vscode-menu-background, #252526);
+  border: 1px solid var(--vscode-menu-border, #454545);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  color: var(--vscode-menu-foreground, #cccccc);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 13px;
+}
+
+.edit-menu[hidden],
+.edit-toast[hidden] {
+  display: none;
+}
+
+.edit-menu button {
+  display: block;
+  width: 100%;
+  padding: 4px 24px 4px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edit-menu button:hover:not(:disabled),
+.edit-menu button:focus-visible {
+  outline: none;
+  background: var(--vscode-menu-selectionBackground, #04395e);
+  color: var(--vscode-menu-selectionForeground, #ffffff);
+}
+
+.edit-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.edit-menu hr {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--vscode-menu-separatorBackground, #454545);
+}
+
+.edit-menu-note {
+  padding: 2px 12px 4px;
+  opacity: 0.7;
+  font-size: 12px;
+}
+
+.edit-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 10;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  transform: translateX(-50%);
+  background: var(--vscode-notifications-background, #252526);
+  border: 1px solid var(--vscode-notifications-border, #454545);
+  border-left: 3px solid var(--vscode-notificationsInfoIcon-foreground, #3794ff);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  color: var(--vscode-notifications-foreground, #cccccc);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.edit-toast.warn {
+  border-left-color: var(--vscode-notificationsWarningIcon-foreground, #cca700);
 }

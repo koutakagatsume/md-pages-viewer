@@ -1,6 +1,6 @@
 // プレビューの Webview の HTML。拡張機能の本体と、Webview のテストの両方が使う。
 //   cspSource：Webview が拡張機能やワークスペースのファイルを読む元（webview.cspSource）
-//   viewerUri・scriptUri・styleUri：md-pages-viewer.js・preview.js・preview.css の URL
+//   viewerUri・editUri・scriptUri・styleUri：md-pages-viewer.js・edit.js・preview.js・preview.css の URL
 //   locale：ビューアーの文言の言語（ja・en・zh-CN・zh-TW・ko）
 //   scheme：プレビューの明るさ（auto：VS Code のテーマに合わせる・light：白・dark：黒）
 //   diagrams：Mermaid と draw.io の図を描くか（描くときは、それぞれをネットから読み込む）
@@ -9,7 +9,7 @@
 // 図を描くときに読み込む先（ライブラリの mermaidSrc・drawioSrc の初期値の置き場所）
 const DIAGRAM_ORIGINS = ['https://cdn.jsdelivr.net', 'https://viewer.diagrams.net'];
 
-function previewHtml({ cspSource, viewerUri, scriptUri, styleUri, locale, scheme = 'auto', diagrams = true }) {
+function previewHtml({ cspSource, viewerUri, editUri, scriptUri, styleUri, locale, scheme = 'auto', diagrams = true }) {
   const remote = diagrams ? DIAGRAM_ORIGINS : [];
   const csp = [
     "default-src 'none'",
@@ -27,6 +27,7 @@ function previewHtml({ cspSource, viewerUri, scriptUri, styleUri, locale, scheme
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${attr(styleUri)}">
 <script src="${attr(viewerUri)}"></script>
+<script src="${attr(editUri)}" defer></script>
 <script src="${attr(scriptUri)}" data-locale="${attr(locale)}" data-diagrams="${diagrams ? 'on' : 'off'}" defer></script>
 </head>
 <body${schemeAttribute(scheme)}></body>

@@ -45,10 +45,11 @@ test.beforeAll(() => {
  * プレビューを開く。theme：VS Code のテーマ、scheme・diagrams：拡張機能が HTML に入れる設定。
  * 返す requests は、ページが読み込もうとした URL。
  */
-async function openPreview(page, { theme = 'dark', scheme = 'auto', diagrams = true } = {}) {
+async function openPreview(page, { theme = 'dark', scheme = 'auto', diagrams = true, mermaidBody = null } = {}) {
   const html = previewHtml({
     cspSource: RESOURCE,
     viewerUri: `${RESOURCE}/media/vendor/md-pages-viewer.js`,
+    editUri: `${RESOURCE}/media/edit.js`,
     scriptUri: `${RESOURCE}/media/preview.js`,
     styleUri: `${RESOURCE}/media/preview.css`,
     locale: 'en',
@@ -57,7 +58,7 @@ async function openPreview(page, { theme = 'dark', scheme = 'auto', diagrams = t
   })
     .replace('<html lang="en">', `<html lang="en" style='${themeStyle(theme)}'>`)
     .replace(/<body([^>]*)>/, `<body class="${THEMES[theme].kind}"$1>`);
-  const mermaid = readFileSync(new URL('test/fixtures/mermaid/fake-mermaid.mjs', REPO));
+  const mermaid = mermaidBody ?? readFileSync(new URL('test/fixtures/mermaid/fake-mermaid.mjs', REPO));
   const drawio = readFileSync(new URL('test/fixtures/drawio/fake-viewer.js', REPO));
   const requests = [];
   await page.route('**/*', (route) => {
@@ -412,4 +413,415 @@ test('[文言] package.json の %…% と、実行中に出す文言（vscode.l1
   expect(menuCommands.filter((c) => !commands.includes(c))).toEqual([]);
   const registered = [...source.matchAll(/registerCommand\('([^']+)'/g)].map((m) => m[1]);
   expect(registered.sort()).toEqual([...commands].sort());
+});
+
+// ---- プレビューから直す（edit.js） ----
+
+// 直す試しの文書。行の番号は、左の数（1から）
+const EDIT_DOC = [
+  /*  1 */ '# 会議室の予約',
+  /*  2 */ '',
+  /*  3 */ '利用時間は平日の9時から21じまでです。',
+  /*  4 */ '詳しくは[案内](https://example.com/)と**総務**へ。',
+  /*  5 */ '',
+  /*  6 */ '## 使える会議室',
+  /*  7 */ '',
+  /*  8 */ '| 部屋 | 定員 |',
+  /*  9 */ '| :--- | ---: |',
+  /* 10 */ '| 会議質B\\* | 6名 |',
+  /* 11 */ '| 応接室 | `なし` |',
+  /* 12 */ '',
+  /* 13 */ '- 1回の予約は2時間まで',
+  /* 14 */ '  - 取り消した予約は数えません',
+  /* 15 */ '- [ ] プロジェクターを使うか',
+  /* 16 */ '',
+  /* 17 */ '> [!NOTE]',
+  /* 18 */ '> 予約しても使わないときは取り消してください。[使える会議室](#使える会議室)',
+  /* 19 */ '',
+  /* 20 */ '```mermaid',
+  /* 21 */ 'flowchart LR',
+  /* 22 */ '  A[部屋を選ぶ] --> B[予約を確低]',
+  /* 23 */ '```',
+  /* 24 */ '',
+  /* 25 */ '```bash',
+  /* 26 */ 'rooms exprot',
+  /* 27 */ '```',
+  '',
+].join('\n');
+
+// 本物の Mermaid と同じく、箱の文字を <p> で描く偽物（「A[文字]」の文字を描く）
+const LABEL_MERMAID = `export default {
+  initialize() {},
+  async render(id, text) {
+    const labels = [...text.matchAll(/\\[([^\\]]*)\\]/g)].map((m) => m[1].replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+    const nodes = labels.map((label, i) => '<g class="node"><rect x="' + (10 + i * 140) + '" y="10" width="120" height="40"></rect><foreignObject x="' + (10 + i * 140) + '" y="10" width="120" height="40"><div xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>' + label + '</p></span></div></foreignObject></g>').join('');
+    return { svg: '<svg id="' + id + '" xmlns="http://www.w3.org/2000/svg" width="400" height="60" viewBox="0 0 400 60">' + nodes + '</svg>' };
+  },
+};`;
+
+/** 直せる中身を渡す（拡張機能の本体の代わり） */
+const updateDoc = (page, md, version, extra = {}) => post(page, { type: 'update', top: false, hash: '', title: '会議室の予約', md, baseUrl: DOCS, version, editable: true, ...extra });
+const sentOf = (page, type) => page.evaluate((type) => window.__sent.filter((m) => m.type === type), type);
+const lastSent = async (page, type) => (await sentOf(page, type)).at(-1);
+
+/** 行と文字の位置（0から）の書き換えを、\n にそろえた文に当てる */
+function applyEdits(md, edits) {
+  const text = md.replace(/\r\n|\r/g, '\n');
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  const offset = ([line, ch]) => starts[line] + ch;
+  let out = text;
+  for (const e of [...edits].sort((a, b) => offset(b.start) - offset(a.start))) out = out.slice(0, offset(e.start)) + e.text + out.slice(offset(e.end));
+  return out;
+}
+
+/** 最後に届いた書き込みを受け入れたことにする：結果を返し、書き換えた中身を次の版で渡す。書き換えた文を返す */
+async function accept(page, md, version) {
+  const edit = await lastSent(page, 'edit');
+  await post(page, { type: 'editResult', id: edit.id, result: 'done' });
+  const next = applyEdits(md, edit.edits);
+  await updateDoc(page, next, version + 1);
+  return next;
+}
+
+/** 直している所の中で、その文字を選ぶ（n 番目に出てくるもの） */
+const selectInEditing = (viewer, text, nth = 0) =>
+  viewer.evaluate(
+    (el, [text, nth]) => {
+      const host = el.shadowRoot.querySelector('.edit-active');
+      const all = host.textContent;
+      let idx = -1;
+      for (let k = 0; k <= nth; k++) idx = all.indexOf(text, idx + 1);
+      if (idx < 0) throw new Error(`not found: ${text}`);
+      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+      let off = 0;
+      let start;
+      let end;
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const len = n.data.length;
+        if (!start && idx >= off && idx < off + len) start = [n, idx - off];
+        if (start && idx + text.length >= off && idx + text.length <= off + len) {
+          end = [n, idx + text.length - off];
+          break;
+        }
+        off += len;
+      }
+      const range = document.createRange();
+      range.setStart(...start);
+      range.setEnd(...end);
+      const sel = el.shadowRoot.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    },
+    [text, nth],
+  );
+
+/** 文書の行（1から）の、その文字の位置 [行（0から）, 文字] */
+const at = (md, line, text) => [line - 1, md.split('\n')[line - 1].indexOf(text)];
+
+async function openDoc(page, options = {}) {
+  const opened = await openPreview(page, { mermaidBody: LABEL_MERMAID, ...options });
+  await updateDoc(page, EDIT_DOC, 1);
+  await expect(opened.viewer.locator('.mpv-content h1')).toHaveText('会議室の予約');
+  await expect(opened.viewer.locator('.mpv-diagram:not(.mpv-drawio) p')).toHaveCount(2);
+  return opened;
+}
+
+const menuLabels = (page) => page.locator('.edit-menu button').evaluateAll((list) => list.map((b) => (b.disabled ? `[${b.textContent}]` : b.textContent)));
+const toast = (page) => page.locator('.edit-toast');
+
+test('[直す] 文をダブルクリックして直すと、変えた文字だけを、行と文字の位置で送る。書き込めたら知らせを出し、描き直した所を光らせる', async ({ page }) => {
+  const { viewer, problems } = await openDoc(page);
+  // 本文の塊には、元の行の番号が付いている
+  await expect(viewer.locator('.mpv-content p[data-mpv-lines="3-4"]')).toHaveCount(1);
+  const paragraph = viewer.locator('.mpv-content p', { hasText: '21じ' });
+  await paragraph.dblclick({ position: { x: 4, y: 4 } });
+  await expect(viewer.locator('.mpv-content p.edit-active')).toHaveCount(1);
+  await selectInEditing(viewer, 'じ');
+  await page.keyboard.insertText('時');
+  await page.keyboard.press('Enter');
+  const edit = await lastSent(page, 'edit');
+  expect(edit).toMatchObject({ version: 1, edits: [{ start: at(EDIT_DOC, 3, 'じ'), end: [2, at(EDIT_DOC, 3, 'じ')[1] + 1], text: '時' }] });
+  expect(edit.marks).toEqual([{ start: at(EDIT_DOC, 3, 'じ'), end: [2, at(EDIT_DOC, 3, 'じ')[1] + 1] }]);
+  // 書き込めるまでは、直した文のまま
+  await expect(viewer.locator('.mpv-content p.edit-active')).toHaveCount(0);
+  const next = await accept(page, EDIT_DOC, 1);
+  expect(next.split('\n')[2]).toBe('利用時間は平日の9時から21時までです。');
+  await expect(toast(page)).toHaveText('Line 3: "じ" was changed to "時".');
+  await expect(viewer.locator('.mpv-content p.edit-flash', { hasText: '21時' })).toHaveCount(1);
+  expect(problems).toEqual([]);
+});
+
+test('[直す] 1回で何か所も直すと、まとめて送る。打った記号には \\ を付ける。書式の境目をまたぐ直しは送らず、エディターでその行を選ぶ', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  const paragraph = viewer.locator('.mpv-content p', { hasText: '利用時間' });
+  await paragraph.dblclick({ position: { x: 4, y: 4 } });
+  await selectInEditing(viewer, '9時');
+  await page.keyboard.insertText('8時');
+  await selectInEditing(viewer, '21じ');
+  await page.keyboard.insertText('*21時*');
+  await page.keyboard.press('Enter');
+  let edit = await lastSent(page, 'edit');
+  expect(edit.edits).toHaveLength(2);
+  let md = applyEdits(EDIT_DOC, edit.edits);
+  expect(md.split('\n')[2]).toBe('利用時間は平日の8時から\\*21時\\*までです。');
+  await post(page, { type: 'editResult', id: edit.id, result: 'done' });
+  await expect(toast(page)).toHaveText('2 places were changed, starting at line 3.');
+  await updateDoc(page, md, 2);
+
+  // リンクの終わりと太字の始まりをまたいで消す
+  await paragraph.dblclick({ position: { x: 4, y: 4 } });
+  await selectInEditing(viewer, '案内と総');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Enter');
+  expect(await sentOf(page, 'edit')).toHaveLength(1);
+  const select = await lastSent(page, 'select');
+  expect(select).toEqual({ type: 'select', start: [2, 0], end: [3, md.split('\n')[3].length] });
+  await expect(toast(page)).toHaveClass(/warn/);
+  await expect(toast(page)).toContainText('could not be pinned down');
+  // 元の文に戻っている
+  await expect(paragraph.locator('a')).toHaveText('案内');
+
+  // 全部消すと、送らずにエディターでその行を選ぶ
+  await viewer.locator('.mpv-content h2').dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Delete');
+  await page.keyboard.press('Enter');
+  expect(await sentOf(page, 'edit')).toHaveLength(1);
+  expect(await lastSent(page, 'select')).toEqual({ type: 'select', start: [5, 0], end: [5, '## 使える会議室'.length] });
+  await expect(toast(page)).toContainText("can't be emptied");
+});
+
+test('[直す] 改行が CR LF の文書でも、同じ行と文字の位置を送る。見出しを直すと、その見出しへのリンクの数を知らせる', async ({ page }) => {
+  const { viewer } = await openPreview(page, { mermaidBody: LABEL_MERMAID });
+  await updateDoc(page, EDIT_DOC.replace(/\n/g, '\r\n'), 7);
+  await expect(viewer.locator('.mpv-content h2')).toHaveText('使える会議室');
+  await viewer.locator('.mpv-content h2').dblclick();
+  await selectInEditing(viewer, '会議室');
+  await page.keyboard.insertText('部屋');
+  await page.keyboard.press('Enter');
+  const edit = await lastSent(page, 'edit');
+  expect(edit).toMatchObject({ version: 7, edits: [{ start: at(EDIT_DOC, 6, '会議室'), end: [5, at(EDIT_DOC, 6, '会議室')[1] + 3], text: '部屋' }] });
+  await post(page, { type: 'editResult', id: edit.id, result: 'done' });
+  await expect(toast(page)).toHaveText('Line 6: "会議室" was changed to "部屋". 1 links point to this heading. Update the part after # as well.');
+  await expect(toast(page)).toHaveClass(/warn/);
+});
+
+test('[直す] 表：マスを直す。右クリックで行・列を足し消しし、足した行は最初のマスから直せて Tab で次のマスへ移る', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  let md = EDIT_DOC;
+  await viewer.locator('.mpv-content td', { hasText: '会議質B' }).dblclick();
+  await selectInEditing(viewer, '質');
+  await page.keyboard.insertText('室');
+  await page.keyboard.press('Enter');
+  let edit = await lastSent(page, 'edit');
+  expect(edit.edits).toEqual([{ start: at(md, 10, '質'), end: [9, at(md, 10, '質')[1] + 1], text: '室' }]);
+  md = await accept(page, md, 1);
+  await expect(viewer.locator('.mpv-content td', { hasText: '会議室B' })).toHaveCount(1);
+
+  // インラインのコードのマス：記号はそのまま、| は \| にする
+  await viewer.locator('.mpv-content td', { hasText: 'なし' }).dblclick();
+  await selectInEditing(viewer, 'なし');
+  await page.keyboard.insertText('a*b|c');
+  await page.keyboard.press('Enter');
+  md = await accept(page, md, 2);
+  expect(md.split('\n')[10]).toBe('| 応接室 | `a*b\\|c` |');
+
+  await viewer.locator('.mpv-content td', { hasText: '応接室' }).click({ button: 'right' });
+  expect(await menuLabels(page)).toEqual(['Edit This Cell', 'Insert Row Above', 'Insert Row Below', 'Delete Row', 'Insert Column Left', 'Insert Column Right', 'Delete Column', 'Insert Table Below Table', 'Select in Editor']);
+  await page.locator('.edit-menu button', { hasText: 'Insert Row Below' }).click();
+  md = await accept(page, md, 3);
+  expect(md.split('\n')[11]).toBe('|  |  |');
+  // 足した行の最初のマスを直している
+  await expect(viewer.locator('.mpv-content td.edit-active')).toHaveCount(1);
+  await page.keyboard.insertText('会議室C');
+  await page.keyboard.press('Tab');
+  md = await accept(page, md, 4);
+  await expect(viewer.locator('.mpv-content td.edit-active')).toHaveCount(1);
+  await page.keyboard.insertText('8名');
+  await page.keyboard.press('Enter');
+  md = await accept(page, md, 5);
+  expect(md.split('\n')[11]).toBe('| 会議室C | 8名 |');
+  await expect(toast(page)).toHaveText('Line 12: "8名" was entered in the cell.');
+
+  // 見出しの行では、上に足す・消すは使えない。右に列を足すと、区切りの行にも足す
+  await viewer.locator('.mpv-content th', { hasText: '定員' }).click({ button: 'right' });
+  expect(await menuLabels(page)).toContain('[Delete Row]');
+  expect(await menuLabels(page)).toContain('[Insert Row Above]');
+  await page.locator('.edit-menu button', { hasText: 'Insert Column Right' }).click();
+  edit = await lastSent(page, 'edit');
+  expect(edit.edits).toHaveLength(5);
+  md = await accept(page, md, 6);
+  expect(md.split('\n').slice(7, 9)).toEqual(['| 部屋 | 定員 |  |', '| :--- | ---: | --- |']);
+  // 足した列の見出しのマスを直している
+  await expect(viewer.locator('.mpv-content th.edit-active')).toHaveCount(1);
+  await page.keyboard.insertText('予約');
+  await page.keyboard.press('Enter');
+  md = await accept(page, md, 7);
+  expect(md.split('\n')[7]).toBe('| 部屋 | 定員 | 予約 |');
+
+  await viewer.locator('.mpv-content th', { hasText: '予約' }).click({ button: 'right' });
+  await page.locator('.edit-menu button', { hasText: 'Delete Column' }).click();
+  md = await accept(page, md, 8);
+  expect(md.split('\n').slice(7, 9)).toEqual(['| 部屋 | 定員 |', '| :--- | ---: |']);
+  await viewer.locator('.mpv-content td', { hasText: '会議室C' }).click({ button: 'right' });
+  await page.locator('.edit-menu button', { hasText: 'Delete Row' }).click();
+  md = await accept(page, md, 9);
+  expect(md.includes('会議室C')).toBe(false);
+  expect(md.split('\n')[11]).toBe('');
+});
+
+test('[直す] リストの項目（入れ子も）・タスクリストのチェック・囲みの中の文を直す。囲みの種類の見出しは直さない', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  let md = EDIT_DOC;
+  await viewer.locator('.mpv-content li li').dblclick();
+  await selectInEditing(viewer, '数え');
+  await page.keyboard.insertText('含め');
+  await page.keyboard.press('Enter');
+  let edit = await lastSent(page, 'edit');
+  expect(edit.edits).toEqual([{ start: at(md, 14, '数え'), end: [13, at(md, 14, '数え')[1] + 2], text: '含め' }]);
+  md = await accept(page, md, 1);
+
+  // 入れ子を持つ項目は、自分の文だけを直す
+  await viewer.locator('.mpv-content li', { hasText: '1回の予約' }).first().dblclick({ position: { x: 4, y: 4 } });
+  await expect(viewer.locator('.mpv-content .edit-own.edit-active')).toHaveText('1回の予約は2時間まで');
+  await selectInEditing(viewer, '2時間');
+  await page.keyboard.insertText('3時間');
+  await page.keyboard.press('Enter');
+  md = await accept(page, md, 2);
+  expect(md.split('\n').slice(12, 14)).toEqual(['- 1回の予約は3時間まで', '  - 取り消した予約は含めません']);
+
+  // チェックを押すと、[ ] の中の1文字だけを書き換える
+  await viewer.locator('.mpv-content li input[type="checkbox"]').click();
+  edit = await lastSent(page, 'edit');
+  expect(edit.edits).toEqual([{ start: [14, 3], end: [14, 4], text: 'x' }]);
+  md = await accept(page, md, 3);
+  await expect(toast(page)).toHaveText('Line 15: checked.');
+  await expect(viewer.locator('.mpv-content li input[type="checkbox"]')).toBeChecked();
+
+  await viewer.locator('.mpv-callout-title').dblclick();
+  await expect(viewer.locator('.edit-active')).toHaveCount(0);
+  await viewer.locator('.mpv-callout p:not(.mpv-callout-title)').dblclick({ position: { x: 4, y: 4 } });
+  await selectInEditing(viewer, '取り消して');
+  await page.keyboard.insertText('早めに取り消して');
+  await page.keyboard.press('Enter');
+  md = await accept(page, md, 4);
+  expect(md.split('\n')[17]).toBe('> 予約しても使わないときは早めに取り消してください。[使える会議室](#使える会議室)');
+});
+
+test('[直す] コードは Enter で改行し Ctrl+Enter で確定する。Mermaid の図の文字を直せ、図の記号を打ったときと図の何もない所はエディターでコードを選ぶ', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  let md = EDIT_DOC;
+  await viewer.locator('.mpv-code code', { hasText: 'exprot' }).dblclick();
+  await expect(toast(page)).toHaveText('Enter adds a line break, Ctrl+Enter confirms, and Esc cancels.');
+  await selectInEditing(viewer, 'exprot');
+  await page.keyboard.insertText('export');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('rooms list');
+  await page.keyboard.press('Control+Enter');
+  md = await accept(page, md, 1);
+  expect(md.split('\n').slice(24, 28)).toEqual(['```bash', 'rooms export', 'rooms list', '```']);
+
+  const label = viewer.locator('.mpv-diagram p', { hasText: '予約を確低' });
+  await label.dblclick();
+  await selectInEditing(viewer, '低');
+  await page.keyboard.insertText('定');
+  await page.keyboard.press('Enter');
+  const edit = await lastSent(page, 'edit');
+  expect(edit.edits).toEqual([{ start: at(md, 22, '低'), end: [21, at(md, 22, '低')[1] + 1], text: '定' }]);
+  md = await accept(page, md, 2);
+  await expect(viewer.locator('.mpv-diagram p', { hasText: '予約を確定' })).toHaveCount(1);
+
+  await viewer.locator('.mpv-diagram p', { hasText: '予約を確定' }).dblclick();
+  await selectInEditing(viewer, '確定');
+  await page.keyboard.insertText('確定(本)');
+  await page.keyboard.press('Enter');
+  expect(await sentOf(page, 'edit')).toHaveLength(2);
+  expect(await lastSent(page, 'select')).toEqual({ type: 'select', start: [19, 0], end: [22, 3] });
+  await expect(toast(page)).toContainText("diagram's syntax");
+
+  await viewer.locator('.mpv-diagram rect').first().dispatchEvent('dblclick');
+  await expect(toast(page)).toHaveText('Diagram shapes are edited in the editor. Its code is selected.');
+});
+
+test('[直す] 右クリックのメニューは、押した所に合わせて出す。文言は texts の知らせで替わる。Esc で取り消すと何も送らない', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  await viewer.locator('.mpv-content p', { hasText: '21じ' }).click({ button: 'right', position: { x: 4, y: 4 } });
+  expect(await menuLabels(page)).toEqual(['Edit Here', 'Insert Table Below Paragraph', 'Select in Editor']);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.edit-menu')).toBeHidden();
+  await viewer.locator('.mpv-content li', { hasText: 'プロジェクター' }).click({ button: 'right', position: { x: 40, y: 4 } });
+  expect(await menuLabels(page)).toEqual(['Edit Here', 'Check', 'Insert Table Below List', 'Select in Editor']);
+  await page.locator('.edit-menu button', { hasText: 'Select in Editor' }).click();
+  expect(await lastSent(page, 'select')).toEqual({ type: 'select', start: [14, 0], end: [14, '- [ ] プロジェクターを使うか'.length] });
+
+  // 文の下に表を足すと、空の表を足して見出しの最初のマスを直す
+  await viewer.locator('.mpv-content p', { hasText: '21じ' }).click({ button: 'right', position: { x: 4, y: 4 } });
+  await page.locator('.edit-menu button', { hasText: 'Insert Table Below Paragraph' }).click();
+  const md = await accept(page, EDIT_DOC, 1);
+  expect(md.split('\n').slice(3, 9)).toEqual(['詳しくは[案内](https://example.com/)と**総務**へ。', '', '|  |  |', '| --- | --- |', '|  |  |', '']);
+  await expect(viewer.locator('.mpv-content th.edit-active')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(viewer.locator('.edit-active')).toHaveCount(0);
+  expect(await sentOf(page, 'edit')).toHaveLength(1);
+
+  await post(page, { type: 'texts', texts: { edit: 'ここを直す', tableBelow: '{0}の下に表を追加', kindParagraph: '文', select: 'エディターでこの行を選ぶ' } });
+  await viewer.locator('.mpv-content p', { hasText: '21じ' }).click({ button: 'right', position: { x: 4, y: 4 } });
+  expect(await menuLabels(page)).toEqual(['ここを直す', '文の下に表を追加', 'エディターでこの行を選ぶ']);
+});
+
+test('[直す] 書き込む前に文書が変わっていたら知らせる。直せない文書（editable が false）では、ダブルクリック・右クリック・チェックはふだんどおり', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  await viewer.locator('.mpv-content p', { hasText: '21じ' }).dblclick({ position: { x: 4, y: 4 } });
+  await selectInEditing(viewer, 'じ');
+  await page.keyboard.insertText('時');
+  await page.keyboard.press('Enter');
+  const edit = await lastSent(page, 'edit');
+  await post(page, { type: 'editResult', id: edit.id, result: 'changed' });
+  await expect(toast(page)).toContainText('The Markdown changed before the edit was written.');
+
+  await updateDoc(page, EDIT_DOC, 2, { editable: false });
+  await expect(viewer.locator('.mpv-content li input[type="checkbox"]')).toBeDisabled();
+  await viewer.locator('.mpv-content p', { hasText: '21じ' }).dblclick({ position: { x: 4, y: 4 } });
+  await expect(viewer.locator('.edit-active')).toHaveCount(0);
+  const prevented = await viewer.locator('.mpv-content p', { hasText: '21じ' }).evaluate((p) => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true });
+    p.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(false);
+  await expect(page.locator('.edit-menu')).toBeHidden();
+  expect(await sentOf(page, 'edit')).toHaveLength(1);
+});
+
+test('[直す] プレビューを選んだままの Ctrl+Z・Ctrl+Y・Ctrl+Shift+Z で、元に戻す・やり直しを送る。検索の欄の中と、直している間は送らない', async ({ page }) => {
+  const { viewer } = await openDoc(page);
+  await viewer.locator('.mpv-content h1').click();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await page.keyboard.press('Control+Shift+z');
+  expect((await sent(page)).filter((m) => m.type === 'undo' || m.type === 'redo').map((m) => m.type)).toEqual(['undo', 'redo', 'redo']);
+  await viewer.locator('.mpv-search').fill('予約');
+  await page.keyboard.press('Control+z');
+  await viewer.locator('.mpv-content h2').dblclick();
+  await page.keyboard.press('Control+z');
+  expect((await sent(page)).filter((m) => m.type === 'undo' || m.type === 'redo')).toHaveLength(3);
+});
+
+test('[文言] プレビューの中の直すときの文言（edit.js）は、拡張機能が送る文言と同じ英語で、5つの言語すべてにある', () => {
+  const source = readFileSync(new URL('src/extension.js', EXT), 'utf8');
+  const block = source.slice(source.indexOf('function editTexts()'));
+  const sent = Object.fromEntries([...block.matchAll(/^\s+(\w+): t\((['"])(.*?)\2\),$/gm)].map((m) => [m[1], m[3]]));
+  const edit = readFileSync(new URL('media/edit.js', EXT), 'utf8');
+  const defaults = edit.slice(edit.indexOf('const DEFAULT_TEXTS'), edit.indexOf('};', edit.indexOf('const DEFAULT_TEXTS')));
+  const english = Object.fromEntries([...defaults.matchAll(/^\s+(\w+): (['"])(.*?)\2,$/gm)].map((m) => [m[1], m[3]]));
+  expect(Object.keys(sent).length).toBeGreaterThan(40);
+  expect(sent).toEqual(english);
+  for (const lang of ['ja', 'zh-cn', 'zh-tw', 'ko']) {
+    const bundle = JSON.parse(readFileSync(new URL(`l10n/bundle.l10n.${lang}.json`, EXT), 'utf8'));
+    expect(Object.values(sent).filter((s) => !bundle[s]), lang).toEqual([]);
+    // {0} などの数は、どの言語でも同じ
+    for (const s of Object.values(sent)) expect((bundle[s].match(/\{\d\}/g) || []).sort(), `${lang}: ${s}`).toEqual((s.match(/\{\d\}/g) || []).sort());
+  }
 });

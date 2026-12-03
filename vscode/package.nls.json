@@ -8,5 +8,6 @@
   "config.colorScheme.auto": "Follow the VS Code theme",
   "config.colorScheme.light": "Light",
   "config.colorScheme.dark": "Dark",
-  "config.diagrams": "Draw code blocks in `mermaid` and `drawio` as diagrams. Mermaid is loaded from cdn.jsdelivr.net, and the draw.io viewer from viewer.diagrams.net. When off, nothing is loaded for diagrams and they are shown as code."
+  "config.diagrams": "Draw code blocks in `mermaid` and `drawio` as diagrams. Mermaid is loaded from cdn.jsdelivr.net, and the draw.io viewer from viewer.diagrams.net. When off, nothing is loaded for diagrams and they are shown as code.",
+  "config.editInPreview": "Fix the Markdown from the preview. Double-click text, a table cell or code to fix it in place, and right-click to insert tables or add and delete rows and columns. Only the changed characters are written to the Markdown, and Undo in the editor reverts them. When off, double-clicking and right-clicking in the preview work as usual."
 }
