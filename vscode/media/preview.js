@@ -74,7 +74,9 @@
       // 直している所の中のリンクは開かない（文字のカーソルを動かすだけ）
       if (event.composedPath().some((node) => node instanceof HTMLElement && node.isContentEditable)) return;
       const link = event.composedPath().find((node) => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
-      if (!link || link.dataset.mpvToc !== undefined || ['page', 'hash'].includes(link.dataset.mpvLink)) return;
+      // 本文の外のリンク（検索の結果・目次）はビューアーの物。その行き先はこのページのアドレスなので、
+      // アドレスが https の環境（ブラウザーで使う VS Code など）では、外のサイトと取り違えてしまう。
+      if (!link || !link.closest('.mpv-content') || ['page', 'hash'].includes(link.dataset.mpvLink)) return;
       const raw = link.getAttribute('href');
       if (raw.startsWith('#') || raw.startsWith('?')) return;
       let url;

@@ -320,6 +320,22 @@ test('[明るさ] ツールバーの検索の欄の右に、明るさのボタ�
   await expect(button).toHaveAttribute('title', 'Show Preview in Dark');
 });
 
+test('[検索] 濁点・半濁点の付いた半角カナでも、全角で書いた語が見つかる（逆も）。結果を選ぶと、その語に印が付く', async ({ page }) => {
+  const { viewer } = await openPreview(page);
+  await update(page, '# 予約\n\n## 通知の宛先\n\nグループごとに設定します。\n\n## 集計\n\n前ｸﾞﾙｰﾌﾟ後');
+  await expect(viewer.locator('.mpv-content h1')).toHaveText('予約');
+  const found = () => viewer.locator('[part~="search-result"]').evaluateAll((list) => list.map((el) => el.dataset.mpvNavHash));
+  for (const word of ['ｸﾞﾙｰﾌﾟ', 'グループ']) {
+    await viewer.locator('.mpv-search').fill(word);
+    await expect.poll(found, { message: word }).toEqual(['通知の宛先', '集計']);
+  }
+  await viewer.locator('[part~="search-result"]').first().click();
+  await expect(viewer.locator('.mpv-content mark')).toHaveText(['グループ', 'ｸﾞﾙｰﾌﾟ']);
+  // 結果はビューアーのリンク：拡張機能に、外のサイトやファイルとして開かせない（このテストのページのアドレスは http）
+  await expect(viewer.locator('.mpv-search')).toHaveValue('');
+  expect((await sent(page)).filter((m) => m.type === 'openExternal' || m.type === 'openFile')).toEqual([]);
+});
+
 test('[検索] プレビューを選んでいるときの Ctrl+F で、検索の欄へ移る（欄に語があれば選ぶ）。Shift や Alt と一緒のとき、F だけのときは移らない', async ({ page }) => {
   const { viewer } = await openPreview(page);
   await update(page, DESIGN);
