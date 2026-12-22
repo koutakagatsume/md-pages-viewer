@@ -109,6 +109,13 @@
   const EDITABLE = 'p, li, h1, h2, h3, h4, h5, h6, th, td';
   const BLOCKISH = 'ul, ol, p, pre, div, blockquote, table, details, hr, h1, h2, h3, h4, h5, h6';
   const INLINE_OWNER = 'a, strong, b, em, i, del, s, code, kbd';
+  // 脚注の番号と「↩」：ビューアーが付けた文字で、Markdown には無い
+  const NOTE_REF = '.mpv-footnote-ref';
+  const NOTE_BACK = '.mpv-footnote-back';
+  // 直す前と後の文を比べるときに、脚注の番号の代わりに置く1文字（文書には使われない文字）。
+  // 番号の「1」のまま探すと、文の中の別の「1」に当たる。
+  const REF_MARK = '\ufdd0';
+  const REF_SOURCE = '\\[\\^[^\\]\\s]+\\]'; // Markdown での書き方（[^名前]）
   const LIST_MARKER = /^([ \t]*)([-+*]|\d{1,9}[.)])(?:[ \t]|$)/;
 
   /**
@@ -432,15 +439,38 @@
 
     const selection = () => (root.getSelection ? root.getSelection() : document.getSelection());
 
-    function ownersOf(host) {
+    /** 直している所の文（脚注の番号は REF_MARK）と、1文字ごとの、入っている書式やリンクの要素。 */
+    function readText(host) {
+      let text = '';
       const owners = [];
-      const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const owner = node.parentElement.closest(INLINE_OWNER);
-        const own = owner && owner !== host && host.contains(owner) ? owner : null;
-        for (let i = 0; i < node.data.length; i++) owners.push(own);
+      const walk = (parent) => {
+        for (const node of parent.childNodes) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            const owner = parent.closest(INLINE_OWNER);
+            const own = owner && owner !== host && host.contains(owner) ? owner : null;
+            text += node.data;
+            for (let i = 0; i < node.data.length; i++) owners.push(own);
+          } else if (node.nodeType === Node.ELEMENT_NODE && node.matches(NOTE_REF)) {
+            text += REF_MARK;
+            owners.push(node);
+          } else {
+            walk(node);
+          }
+        }
+      };
+      walk(host);
+      return { text, owners };
+    }
+
+    // 直している間は、脚注の番号の中にカーソルを入れず、注の終わりの「↩」とその前の空白を外す
+    // （注の終わりに書き足せるように）。取り消したときは、元の中身（saved）に戻る。
+    function holdNotes(host) {
+      for (const ref of host.querySelectorAll(NOTE_REF)) ref.contentEditable = 'false';
+      for (const back of host.querySelectorAll(NOTE_BACK)) {
+        const space = back.previousSibling;
+        if (space?.nodeType === Node.TEXT_NODE) space.data = space.data.replace(/ $/, '');
+        back.remove();
       }
-      return owners;
     }
 
     function startEdit(el, kind, { selectAll = false } = {}) {
@@ -474,9 +504,10 @@
         if (item) range = host.classList.contains('edit-own') ? { start: item.start, end: item.firstEnd } : { start: item.start, end: item.end };
       }
 
+      holdNotes(host);
       const sel = selection();
       const keep = !selectAll && sel && sel.rangeCount && host.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null;
-      const owners = ownersOf(host);
+      const { text: before, owners } = readText(host);
       editing = {
         host,
         container,
@@ -484,7 +515,7 @@
         block,
         kind,
         range,
-        before: host.textContent,
+        before,
         owners,
         codeRanges: kind === 'code' ? [] : codeRanges(owners),
         headingId: /^h[1-6]$/.test(host.localName) ? host.id : null,
@@ -587,6 +618,7 @@
       host.classList.remove('edit-active');
       if (host.classList.length === 0) host.removeAttribute('class');
       host.closest('.mpv-code')?.classList.remove('edit-code');
+      for (const ref of host.querySelectorAll(NOTE_REF)) ref.removeAttribute('contenteditable');
     }
 
     function finishEdit(commit, next = null) {
@@ -595,7 +627,7 @@
       editing = null;
       stopEditing(state);
       const { host, container, saved, block, kind, before, range } = state;
-      const after = host.textContent;
+      const after = readText(host).text;
       const restore = () => container.replaceChildren(...saved);
       if (!commit || after === before) {
         restore();
@@ -652,9 +684,11 @@
       if (kind === 'label' && hunks.some((h) => /[[\]{}()|"<>#;`]/.test(h.text))) return fail(t('failSymbol'));
       const segment = src.slice(range.start, range.end);
       const edits = [];
-      const afterOwners = ownersOf(host);
+      const afterOwners = readText(host).owners;
       let shift = 0;
       for (const h of hunks) {
+        // 脚注の番号を消す直し：注をどうするかも決めることになるので、エディターで行う
+        if ((before.slice(h.a, h.b) + h.text).includes(REF_MARK)) return fail(t('failPlace'));
         // 書式の境目に足した文字は、プレビューで入った側（リンクの中か外か）に書き込む
         let prefer = null;
         if (h.text && kind !== 'code') {
@@ -709,7 +743,7 @@
     }
 
     // 文字の違い：変わった所の並び [{ a, b（前の文の中の範囲）, text（後の文字） }]。
-    // 2文字以内の間しかない変更は1つにまとめる。
+    // 2文字以内の間しかない変更は1つにまとめる（間に脚注の番号があるときは、まとめない）。
     function diffHunks(a, b) {
       let p = 0;
       while (p < a.length && p < b.length && a[p] === b[p]) p++;
@@ -749,8 +783,9 @@
       const merged = [];
       for (const h of hunks) {
         const last = merged[merged.length - 1];
-        if (last && h.a - last.b <= 2) {
-          last.text += a.slice(last.b, h.a) + h.text;
+        const between = last && a.slice(last.b, h.a);
+        if (last && between.length <= 2 && !between.includes(REF_MARK)) {
+          last.text += between + h.text;
           last.b = h.b;
         } else {
           merged.push({ ...h });
@@ -761,16 +796,20 @@
 
     // 変わった所を、前後の文字を手がかりに Markdown の中から探す。
     // 前後の文字が書式の印などで途切れるときは、手がかりを短くして探し直す。1か所に決まらなければ -1。
+    // 脚注の番号（REF_MARK）は、Markdown の「[^名前]」と合わせる。
     // prefer：書式の境目に足すとき、右（'right'）か左（'left'）の文字を先に手がかりにする。
     function locate(segment, before, a, b, prefer = null) {
       const removed = before.slice(a, b);
+      const pattern = (text) => text.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&').replaceAll(REF_MARK, REF_SOURCE);
       const find = (useLeft, useRight, k) => {
         const l = useLeft ? before.slice(Math.max(0, a - k), a) : '';
         const r = useRight ? before.slice(b, b + k) : '';
-        const needle = l + removed + r;
-        if (!needle) return -1;
-        const i = segment.indexOf(needle);
-        return i < 0 || segment.indexOf(needle, i + 1) >= 0 ? -1 : i + l.length;
+        if (!(l + removed + r)) return -1;
+        const needle = new RegExp(`(${pattern(l)})${pattern(removed + r)}`, 'g');
+        const match = needle.exec(segment);
+        if (!match) return -1;
+        needle.lastIndex = match.index + 1;
+        return needle.test(segment) ? -1 : match.index + match[1].length;
       };
       if (prefer) {
         const passes = prefer === 'right' ? [[false, true], [true, true], [true, false]] : [[true, false], [true, true], [false, true]];

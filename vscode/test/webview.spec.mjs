@@ -825,6 +825,229 @@ test('[直す] プレビューを選んだままの Ctrl+Z・Ctrl+Y・Ctrl+Shift
   expect((await sent(page)).filter((m) => m.type === 'undo' || m.type === 'redo')).toHaveLength(3);
 });
 
+// 先頭の設定と脚注のある文書。行の番号は、左の数（1から）
+const NOTES_DOC = [
+  /*  1 */ '---',
+  /*  2 */ 'title: 会議室の予約',
+  /*  3 */ 'tags:',
+  /*  4 */ '  - soumu',
+  /*  5 */ '---',
+  /*  6 */ '',
+  /*  7 */ '# 会議室の予約',
+  /*  8 */ '',
+  /*  9 */ '取り消しは前日の17じまでです[^期限]。プロジェクターも返しまス。',
+  /* 10 */ '',
+  /* 11 */ '## 使える会議質[^部屋]',
+  /* 12 */ '',
+  /* 13 */ '応接室は来客のときだけ使えます。',
+  /* 14 */ '',
+  /* 15 */ '[^期限]: 部門ごとに変えられまス。',
+  /* 16 */ '',
+  /* 17 */ '    変えるときは総務へ連らくしてください。',
+  /* 18 */ '[^部屋]: 定員は入口の掲示にあります。',
+  '',
+].join('\n');
+
+test('[脚注] 先頭の設定は本文と検索に出さない。脚注の番号と ↩ はプレビューの中で行き来し、拡張機能に開かせない。検索はひらがなとカタカナを区別しない', async ({ page }) => {
+  const { viewer, problems } = await openPreview(page);
+  await updateDoc(page, NOTES_DOC, 1);
+  await expect(viewer.locator('.mpv-content h1')).toHaveText('会議室の予約');
+  await expect(viewer.locator('.mpv-content')).not.toContainText('soumu');
+  await expect(viewer.locator('.mpv-content hr')).toHaveCount(0);
+  await expect(viewer.locator('.mpv-footnote-ref')).toHaveText([/1$/, /2$/]);
+  await expect(viewer.locator('.mpv-footnotes > ol > li')).toHaveCount(2);
+  await expect(viewer.locator('.mpv-toc a', { hasText: '使える会議質' })).toHaveText('使える会議質');
+
+  const focused = () => viewer.evaluate((el) => el.shadowRoot.activeElement?.getAttribute('href'));
+  await viewer.locator('.mpv-footnote-ref a').first().click();
+  await expect(viewer.locator('.mpv-target-footnote')).toHaveAttribute('id', 'mpv-footnote-1');
+  expect(await focused()).toBe('#mpv-footnote-ref-1');
+  await viewer.locator('.mpv-footnote-back').first().click();
+  await expect(viewer.locator('.mpv-target-footnote')).toHaveAttribute('id', 'mpv-footnote-ref-1');
+  expect(await focused()).toBe('#mpv-footnote-1');
+
+  const results = viewer.locator('[part~="search-result"]');
+  await viewer.locator('.mpv-search').fill('ぷろじぇくたー');
+  await expect(results).toHaveCount(1);
+  await viewer.locator('.mpv-search').fill('soumu');
+  await expect(results).toHaveCount(0);
+  expect(await sent(page)).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('[脚注] 先頭の設定と脚注のある文書でも、番号の前と後・番号の付いた見出し・注・注の2つ目の段落を直すと、元の行と文字の位置を送る', async ({ page }) => {
+  const { viewer, problems } = await openPreview(page);
+  await updateDoc(page, NOTES_DOC, 1);
+  await expect(viewer.locator('.mpv-content h1')).toHaveText('会議室の予約');
+  let md = NOTES_DOC;
+  let version = 1;
+  const fix = async (block, line, from, to) => {
+    await block.dblclick({ position: { x: 4, y: 6 } });
+    await expect(viewer.locator('.mpv-content .edit-active')).toHaveCount(1);
+    await selectInEditing(viewer, from);
+    await page.keyboard.insertText(to);
+    await page.keyboard.press('Enter');
+    const edit = await lastSent(page, 'edit');
+    const [row, ch] = at(md, line, from);
+    expect(edit, `${line} 行目`).toMatchObject({ version, edits: [{ start: [row, ch], end: [row, ch + from.length], text: to }] });
+    md = await accept(page, md, version);
+    version += 1;
+    await expect(viewer.locator('.mpv-content .edit-active')).toHaveCount(0);
+  };
+  const paragraph = viewer.locator('.mpv-content > p, .mpv-content p').filter({ hasText: '取り消し' });
+  await fix(paragraph, 9, 'じ', '時');
+  await fix(paragraph, 9, 'ス', 'す');
+  await fix(viewer.locator('.mpv-content h2'), 11, '質', '室');
+  await fix(viewer.locator('.mpv-footnotes p', { hasText: '部門ごと' }), 15, 'ス', 'す');
+  await fix(viewer.locator('.mpv-footnotes p', { hasText: '変えるとき' }), 17, 'らく', '絡');
+  expect(md).toBe(
+    NOTES_DOC.replace('17じ', '17時').replace('返しまス', '返します').replace('会議質', '会議室').replace('変えられまス', '変えられます').replace('連らく', '連絡'),
+  );
+  expect(problems).toEqual([]);
+});
+
+// 番号と同じ数字が文の中にもある文書：番号は Markdown に無い文字なので、文の中の「1」「2」と取り違えない
+const NUMBERS_DOC = [
+  /* 1 */ '受付は1階で11時からです[^a]。2回目は12時までです[^b]',
+  /* 2 */ '',
+  /* 3 */ '- 1人1回[^a]まで[^b]',
+  /* 4 */ '',
+  /* 5 */ '| 時間[^b] | 1号室[^a] |',
+  /* 6 */ '| --- | --- |',
+  /* 7 */ '| 1時 | 12名[^a] |',
+  /* 8 */ '',
+  /* 9 */ '[^a]: 祝日は12時からです。',
+  /* 10 */ '[^b]: 1分前に締め切ります',
+  '',
+].join('\n');
+
+test('[脚注] 番号の直前・直後・段落の終わり・注の終わりに書き足すと、[^名前] の前か後に入れる。番号の両側を1回で直せる。Esc で取り消すと番号と ↩ が元に戻る', async ({ page }) => {
+  const { viewer, problems } = await openPreview(page);
+  let version = 1;
+  // どの直しも、元の文書から始める。終わりに版を書いた段落を足し、描き直しが終わるのを待つ
+  const open = async () => {
+    await updateDoc(page, `${NUMBERS_DOC}\n第${version}版\n`, version);
+    await expect(viewer.locator('.mpv-content p', { hasText: `第${version}版` })).toHaveCount(1);
+  };
+  const write = async (block, act, line, expected) => {
+    await open();
+    const count = (await sentOf(page, 'edit')).length;
+    await block.dblclick({ position: { x: 4, y: 6 } });
+    await expect(viewer.locator('.mpv-content .edit-active')).toHaveCount(1);
+    await act();
+    await page.keyboard.press('Enter');
+    expect(await sentOf(page, 'edit'), expected).toHaveLength(count + 1);
+    const edit = await lastSent(page, 'edit');
+    const lines = applyEdits(NUMBERS_DOC, edit.edits).split('\n');
+    expect(lines[line - 1]).toBe(expected);
+    expect(lines.toSpliced(line - 1, 1)).toEqual(NUMBERS_DOC.split('\n').toSpliced(line - 1, 1));
+    await post(page, { type: 'editResult', id: edit.id, result: 'done' });
+    version += 1;
+  };
+  /** n 番目の番号の前（-1）か後（1）にカーソルを置いて打つ */
+  const typeBeside = (nth, side, text) => async () => {
+    await viewer.evaluate(
+      (el, [nth, side]) => {
+        const ref = el.shadowRoot.querySelectorAll('.edit-active .mpv-footnote-ref')[nth];
+        const range = document.createRange();
+        if (side < 0) range.setStartBefore(ref);
+        else range.setStartAfter(ref);
+        const sel = el.shadowRoot.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      },
+      [nth, side],
+    );
+    await page.keyboard.insertText(text);
+  };
+  const typeAtEnd = (text) => async () => {
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(text);
+  };
+  const paragraph = viewer.locator('.mpv-content p', { hasText: '受付' });
+  await write(paragraph, typeBeside(0, -1, '（平日）'), 1, '受付は1階で11時からです（平日）[^a]。2回目は12時までです[^b]');
+  await write(paragraph, typeBeside(0, 1, '（平日）'), 1, '受付は1階で11時からです[^a]（平日）。2回目は12時までです[^b]');
+  await write(paragraph, typeAtEnd('。'), 1, '受付は1階で11時からです[^a]。2回目は12時までです[^b]。');
+  await write(paragraph, async () => {
+    await selectInEditing(viewer, 'す');
+    await page.keyboard.insertText('した');
+    await selectInEditing(viewer, '。');
+    await page.keyboard.insertText('、');
+  }, 1, '受付は1階で11時からでした[^a]、2回目は12時までです[^b]');
+  const item = viewer.locator('.mpv-content ul > li', { hasText: '1人' });
+  await write(item, typeBeside(1, 1, '！'), 3, '- 1人1回[^a]まで[^b]！');
+  await write(viewer.locator('.mpv-content td', { hasText: '12名' }), typeAtEnd('まで'), 7, '| 1時 | 12名[^a]まで |');
+  await write(viewer.locator('.mpv-content th', { hasText: '1号室' }), typeBeside(0, -1, '（小）'), 5, '| 時間[^b] | 1号室（小）[^a] |');
+  // a は4か所、b は3か所から参照している：注の終わりには「↩」が並ぶ
+  await write(viewer.locator('.mpv-footnotes p', { hasText: '祝日' }), typeAtEnd('土日も同じです。'), 9, '[^a]: 祝日は12時からです。土日も同じです。');
+  await write(viewer.locator('.mpv-footnotes p', { hasText: '締め切ります' }), typeAtEnd('。'), 10, '[^b]: 1分前に締め切ります。');
+
+  await open();
+  const before = await viewer.locator('.mpv-footnotes').innerHTML();
+  const note = viewer.locator('.mpv-footnotes p', { hasText: '祝日' });
+  await note.dblclick({ position: { x: 4, y: 6 } });
+  await expect(note.locator('.mpv-footnote-back')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(await viewer.locator('.mpv-footnotes').innerHTML()).toBe(before);
+  await paragraph.dblclick({ position: { x: 4, y: 6 } });
+  await page.keyboard.press('Escape');
+  await expect(viewer.locator('.mpv-content [contenteditable]')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('[脚注] 番号を消す直しは書き込まず、エディターでその行を選ぶ。文の中の同じ数字は消さない', async ({ page }) => {
+  const { viewer } = await openPreview(page);
+  // 番号と同じ数字が、文の中に1回だけある（何回もあると、取り違えても場所が決まらず、書き込まれない）
+  const line = '受付は1階で、朝9時からです[^a]。昼は2時からです[^b]';
+  await updateDoc(page, `${line}\n\n[^a]: 祝日を除く\n[^b]: 土曜を除く\n`, 1);
+  const paragraph = viewer.locator('.mpv-content p', { hasText: '受付' });
+  const refs = viewer.locator('.mpv-content p .mpv-footnote-ref a');
+  const place = (nth, whole) =>
+    viewer.evaluate(
+      (el, [nth, whole]) => {
+        const ref = el.shadowRoot.querySelectorAll('.edit-active .mpv-footnote-ref')[nth];
+        const range = document.createRange();
+        if (whole) range.selectNode(ref);
+        else range.setStartAfter(ref);
+        const sel = el.shadowRoot.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      },
+      [nth, whole],
+    );
+  const acts = {
+    選んで消す: async () => {
+      await place(0, true);
+      await page.keyboard.press('Delete');
+    },
+    後ろから消す: async () => {
+      await place(0, false);
+      await page.keyboard.press('Backspace');
+    },
+    選んで打つ: async () => {
+      await place(1, true);
+      await page.keyboard.insertText('2');
+    },
+    前の文字と一緒に消す: async () => {
+      await place(0, false);
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Delete');
+    },
+  };
+  let selects = 0;
+  for (const [name, act] of Object.entries(acts)) {
+    await paragraph.dblclick({ position: { x: 4, y: 6 } });
+    await expect(viewer.locator('.mpv-content .edit-active')).toHaveCount(1);
+    await act();
+    await page.keyboard.press('Enter');
+    expect(await sentOf(page, 'edit'), name).toEqual([]);
+    expect(await sentOf(page, 'select'), name).toHaveLength(++selects);
+    expect(await lastSent(page, 'select')).toEqual({ type: 'select', start: [0, 0], end: [0, line.length] });
+    await expect(refs).toHaveText(['1', '2']);
+  }
+});
+
 test('[文言] プレビューの中の直すときの文言（edit.js）は、拡張機能が送る文言と同じ英語で、5つの言語すべてにある', () => {
   const source = readFileSync(new URL('src/extension.js', EXT), 'utf8');
   const block = source.slice(source.indexOf('function editTexts()'));
