@@ -100,8 +100,8 @@ function trustedHtml(html) {
 }
 
 // Our own DOMPurify instance, so the hook below does not reach a copy the
-// host page might use.
-const purify = createDOMPurify(window);
+// host page might use. None on a server, where nothing is rendered (spec 8).
+const purify = typeof window === 'undefined' ? null : createDOMPurify(window);
 
 // Attributes that open the top layer (popover, command/commandfor that can
 // open a modal dialog, interest invokers). The top layer ignores the body's
@@ -118,7 +118,7 @@ const CSS_URL_ATTRIBUTES = new Set(['fill', 'stroke', 'mask', 'filter', 'clip-pa
 const loadsOutside = (value) =>
   value.includes('\\') || [...value.matchAll(/url\s*\(\s*['"]?\s*([^'")\s]*)/gi)].some((m) => !m[1].startsWith('#'));
 
-purify.addHook('uponSanitizeAttribute', (node, data) => {
+purify?.addHook('uponSanitizeAttribute', (node, data) => {
   const name = data.attrName;
   const value = data.attrValue;
   if (TOP_LAYER_ATTRIBUTE.test(name)) {

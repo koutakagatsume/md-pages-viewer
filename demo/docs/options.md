@@ -5,7 +5,7 @@
 | オプション | タグの属性 | 内容 |
 | --- | --- | --- |
 | pages | pages | ページの配列、またはそれを返すURL |
-| currentId | current-id | 表示するページのID |
+| currentId | current-id | 表示するページのID。`login#手順` のように見出しも指定できる |
 | baseUrl | base-url | `md` のページの相対パスの基準 |
 | imageResolver | （プロパティのみ） | 画像パスを表示用URLに変える関数 |
 | fetch | （プロパティのみ） | 一覧と本文の取得に使う関数 |

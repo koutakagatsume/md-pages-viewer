@@ -1,6 +1,8 @@
 // Builds the page tree from the flat `pages` array (spec 4) and decides which
 // page to open first (spec 5.1). Pure functions: no DOM access.
 
+import { decodeFragment } from './paths.js';
+
 const isMissing = (v) => v === undefined || v === null;
 
 // updatedAt (spec 4): an ISO 8601 date, then optionally a time with an
@@ -196,6 +198,23 @@ function breakCycles(byId, warn) {
     }
     for (const id of path) state.set(id, 'done');
   }
+}
+
+/**
+ * The page and heading that currentId names (spec 5.6): a page's id, or the
+ * id and a heading's as in a link, "login#手順" (decoded the same way). An id
+ * that is in the list as it is written comes first, "#" and all. With no
+ * such page either way, the value is the id, to be shown as not found.
+ * @param {ReturnType<typeof buildModel>} model
+ * @param {unknown} value
+ * @returns {{id: string|null, hash: string}}
+ */
+export function pageTarget(model, value) {
+  if (isMissing(value)) return { id: null, hash: '' };
+  const id = String(value);
+  const at = id.indexOf('#');
+  if (at > 0 && !model.has(id) && model.has(id.slice(0, at))) return { id: id.slice(0, at), hash: decodeFragment(id.slice(at + 1)) };
+  return { id, hash: '' };
 }
 
 /**

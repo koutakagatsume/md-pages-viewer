@@ -6,11 +6,7 @@ import { TAG, OPTION_KEYS, defineElement } from './element.js';
 export class MdPagesViewer {
   /**
    * @param {Element|string} target element or selector; its content is replaced
-   * @param {{pages?: object[]|string, currentId?: string|number, baseUrl?: string,
-   *   imageResolver?: (path: string, page: object) => string,
-   *   fetch?: typeof fetch, urlParam?: string|false, styles?: string,
-   *   locale?: string, texts?: object, feedback?: boolean,
-   *   printButton?: boolean, markdownButton?: boolean}} [options]
+   * @param {import('./md-pages-viewer.js').MdPagesViewerOptions} [options]
    */
   constructor(target, options = {}) {
     defineElement();

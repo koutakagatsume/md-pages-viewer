@@ -3,7 +3,7 @@
 
 import css from './styles.css';
 import printCss from './print.css';
-import { buildModel, resolveInitialPage } from './pages.js';
+import { buildModel, pageTarget, resolveInitialPage } from './pages.js';
 import { classifyLink, decodeFragment, headingId, pageUrl, resolveImage } from './paths.js';
 import { LINES_ATTRIBUTE, diagramFragment, drawioPages, drawioWords, renderMarkdown, safeImageUrl } from './markdown.js';
 import { DEFAULT_LOCALE, findLocale, resolveTexts } from './texts.js';
@@ -276,24 +276,36 @@ function buildParts() {
 
 const warn = (message) => console.warn(`[${TAG}] ${message}`);
 
+// A character that belongs to the one before it: the half-width marks of
+// voiced kana ("ｸﾞ" is two characters, "グ" one) and combining marks (a file
+// name from macOS may hold "グ" as "ク" and a mark).
+const FOLLOWING_MARK = /[\uff9e\uff9f\p{M}]/u;
+const WITH_MARKS = /[\s\S][\uff9e\uff9f\p{M}]*/gu;
+
+/** The characters of a text, each with the marks that follow it. */
+const charsOf = (text) => (FOLLOWING_MARK.test(text) ? text.match(WITH_MARKS) : text);
+
 /**
  * Text for matching (spec 5.4): NFKC (full/half width alike) and lower case,
- * per character, with where each character came from in the original, so a
- * match can be marked in the text as written.
- * @returns {{text: string, from: number[]}}
+ * per character, with where in the original each character came from (from
+ * and to, exclusive), so a match can be marked in the text as written.
+ * @returns {{text: string, from: number[], to: number[]}}
  */
 function foldForSearch(original) {
   let text = '';
   const from = [];
+  const to = [];
   let index = 0;
-  for (const char of original) {
+  for (const char of charsOf(original)) {
     const folded = foldChar(char);
     text += folded;
-    for (let k = 0; k < folded.length; k++) from.push(index);
+    for (let k = 0; k < folded.length; k++) {
+      from.push(index);
+      to.push(index + char.length);
+    }
     index += char.length;
   }
-  from.push(index);
-  return { text, from };
+  return { text, from, to };
 }
 
 // Each character folded once: a list of many pages holds few distinct characters.
@@ -310,7 +322,7 @@ function foldChar(char) {
 /** The folded text alone (the same as foldForSearch(original).text). */
 function foldText(original) {
   let text = '';
-  for (const char of original) text += foldChar(char);
+  for (const char of charsOf(original)) text += foldChar(char);
   return text;
 }
 
@@ -327,11 +339,11 @@ const searchResultKey = (link) => `${link.dataset.mpvNav}#${link.dataset.mpvNavH
 
 /** Ranges [start, end) in `original` where any of `words` occurs, merged. */
 function matchRanges(original, words) {
-  const { text, from } = foldForSearch(original);
+  const { text, from, to } = foldForSearch(original);
   const ranges = [];
   for (const word of words) {
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
-      ranges.push([from[at], from[at + word.length]]);
+      ranges.push([from[at], to[at + word.length - 1]]);
     }
   }
   ranges.sort((a, b) => a[0] - b[0]);
@@ -595,7 +607,8 @@ function drawWithMermaid(mermaid, settings, text) {
   });
 }
 
-export class MdPagesViewerElement extends HTMLElement {
+// On a server (Node) there is no HTMLElement: the module can still be loaded there (spec 8).
+export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   static get observedAttributes() {
     return Object.keys(ATTRIBUTES);
   }
@@ -1146,11 +1159,12 @@ export class MdPagesViewerElement extends HTMLElement {
     if (changed.has('feedback')) this.#renderFeedback();
   }
 
-  /** Opens currentId (spec 5.6). Returns whether the page was switched. */
+  /** Opens currentId, a page or a heading of it (spec 5.6). Returns whether the page was switched. */
   #openCurrentId() {
-    const id = this.#options.currentId;
-    if (id === undefined || id === null || id === '') return false;
-    return this.#navigate(String(id), '', { fromCurrentId: true });
+    const value = this.#options.currentId;
+    if (value === undefined || value === null || value === '' || !this.#model) return false;
+    const { id, hash } = pageTarget(this.#model, value);
+    return this.#navigate(id, hash, { fromCurrentId: true });
   }
 
   #reset() {
@@ -1259,10 +1273,12 @@ export class MdPagesViewerElement extends HTMLElement {
     if (first) {
       const name = this.#paramName();
       const urlId = name ? new URL(location.href).searchParams.get(name) : null;
-      const result = resolveInitialPage(model, { urlId, currentId: this.#options.currentId });
+      const asked = pageTarget(model, this.#options.currentId);
+      const result = resolveInitialPage(model, { urlId, currentId: asked.id });
       this.#initialized = true;
       this.#initialId = result.kind === 'empty' ? null : result.id;
-      this.#show(result, { scroll: 'initial' });
+      // The URL's page comes first, and with it the URL's "#".
+      this.#show(result, { scroll: 'initial', hash: urlId === null ? asked.hash : '' });
       return;
     }
     this.#listReloaded = true;
@@ -1288,12 +1304,14 @@ export class MdPagesViewerElement extends HTMLElement {
     if (openCurrentId) {
       // currentId was set (after any back/forward): open it in the new list.
       if (popTo !== null) this.#displayed = target(popTo); // where back/forward took the URL
-      const id = String(currentId);
+      const { id, hash } = pageTarget(model, currentId);
       const now = this.#displayed;
       if (now && now.kind !== 'empty' && now.id === id) {
-        this.#show(target(id), { scroll: popTo !== null ? 'popstate' : 'none' });
+        const name = this.#paramName();
+        if (hash && name) history.replaceState(history.state, '', pageUrl(location.href, name, id, hash));
+        this.#show(target(id), hash ? { scroll: 'switch', hash } : { scroll: popTo !== null ? 'popstate' : 'none' });
       } else {
-        this.#navigate(id, '', { fromCurrentId: true });
+        this.#navigate(id, hash, { fromCurrentId: true });
       }
       return;
     }
@@ -1303,10 +1321,11 @@ export class MdPagesViewerElement extends HTMLElement {
       this.#show({ kind: 'page', id: shown.id }, { scroll: 'none' });
       return;
     }
-    const result = resolveInitialPage(model, { currentId: this.#options.currentId });
-    this.#show(result, { scroll: 'top' });
+    const { id: askedId, hash } = pageTarget(model, this.#options.currentId);
+    const result = resolveInitialPage(model, { currentId: askedId });
+    this.#show(result, { scroll: hash ? 'switch' : 'top', hash });
     const name = this.#paramName();
-    if (name && result.kind !== 'empty') history.replaceState(history.state, '', pageUrl(location.href, name, result.id));
+    if (name && result.kind !== 'empty') history.replaceState(history.state, '', pageUrl(location.href, name, result.id, hash));
   }
 
   // ---- the words on our parts (spec 5.10) ----
@@ -3032,6 +3051,12 @@ export class MdPagesViewerElement extends HTMLElement {
       // A "#" read from the host URL only matches headings, so the host's
       // own anchors (e.g. #main) never scroll into the body.
       case 'initial': {
+        if (how.hash) {
+          // The heading currentId names.
+          const asked = hasBody ? this.#findInBody(how.hash) : null;
+          if (asked) this.#scrollToTarget(asked);
+          return;
+        }
         if (!name || !hasBody) return;
         const target = this.#findInBody(decodeFragment(location.hash.slice(1)), { headingsOnly: true });
         if (target) this.#scrollToTarget(target);
@@ -3065,21 +3090,30 @@ export class MdPagesViewerElement extends HTMLElement {
    * Brings an element of the body to the top of the view, and marks it in
    * the table of contents if it is listed there. smooth (the table of
    * contents, spec 5.4): it scrolls there gradually, with the entry marked
-   * from the start; with prefers-reduced-motion, at once.
+   * from the start; with prefers-reduced-motion, at once. With a height set,
+   * only the body's column scrolls: the host's page stays where it is.
    */
   #scrollToTarget(target, { smooth = false } = {}) {
     // Inside a closed <details>, it could not be seen (spec 5.4).
     this.#openDetailsAround(target);
     this.#tocTaken = target;
-    // The host may have changed its header offset or scroll padding since.
+    // The host may have changed the height, its header offset or its scroll
+    // padding since.
+    this.#updateHeightMode();
+    this.#updateFollow();
     this.#updateJumpTop();
     if (smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.#holdToc(target);
-      target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      this.#bringToTop(target, 'smooth');
       return;
     }
     this.#releaseToc(false);
-    target.scrollIntoView({ block: 'start' });
+    this.#bringToTop(target, 'auto');
+  }
+
+  #bringToTop(target, behavior) {
+    if (this.#ui.frame.dataset.height === 'fixed') scrollIntoViewWithin(target, this.#ui.main, behavior);
+    else target.scrollIntoView({ block: 'start', behavior });
   }
 
   /**
@@ -3449,7 +3483,7 @@ export class MdPagesViewerElement extends HTMLElement {
     if (!this.#model || this.#model.size === 0) return false;
     const shown = this.#displayed;
     if (shown && shown.kind !== 'empty' && shown.id === id) {
-      if (fromCurrentId) return false;
+      if (fromCurrentId && !hash) return false;
       if (hash && this.#findInBody(hash)) this.#goToHash(hash);
       else this.#scrollToTop();
       this.#closeSidebar();
@@ -4482,6 +4516,29 @@ function parentOf(node) {
   return root instanceof ShadowRoot ? root.host : null;
 }
 
+/**
+ * As target.scrollIntoView({ block: 'start' }), but no further out than
+ * `outer`: the boxes around the target inside it that scroll (a wide table,
+ * say) are scrolled at once, and `outer` itself with `behavior`.
+ */
+function scrollIntoViewWithin(target, outer, behavior) {
+  const margin = parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+  const down = (box) => target.getBoundingClientRect().top - margin - box.getBoundingClientRect().top - box.clientTop;
+  for (let box = target.parentElement; box && box !== outer; box = box.parentElement) {
+    if (box.scrollHeight > box.clientHeight) box.scrollTop += down(box);
+    if (box.scrollWidth > box.clientWidth) {
+      const at = target.getBoundingClientRect();
+      const left = box.getBoundingClientRect().left + box.clientLeft;
+      const over = at.right - (left + box.clientWidth);
+      if (at.left < left) box.scrollLeft += at.left - left;
+      else if (over > 0) box.scrollLeft += Math.min(over, at.left - left);
+    }
+  }
+  outer.scrollBy({ top: down(outer), behavior });
+}
+
+/** Registers the tag. On a server there is nothing to register it with. */
 export function defineElement() {
+  if (typeof customElements === 'undefined') return;
   if (!customElements.get(TAG)) customElements.define(TAG, MdPagesViewerElement);
 }

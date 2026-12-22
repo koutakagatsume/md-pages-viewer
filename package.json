@@ -26,8 +26,10 @@
   "type": "module",
   "main": "./dist/md-pages-viewer.mjs",
   "module": "./dist/md-pages-viewer.mjs",
+  "types": "./dist/md-pages-viewer.d.ts",
   "exports": {
     ".": {
+      "types": "./dist/md-pages-viewer.d.ts",
       "import": "./dist/md-pages-viewer.mjs",
       "default": "./dist/md-pages-viewer.mjs"
     }

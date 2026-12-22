@@ -1,9 +1,10 @@
 // Builds dist/md-pages-viewer.js (<script>, sets window.MdPagesViewer) and
-// dist/md-pages-viewer.mjs (ES module), plus dist/THIRD_PARTY_LICENSES.txt.
+// dist/md-pages-viewer.mjs (ES module), plus its types (dist/md-pages-viewer.d.ts)
+// and dist/THIRD_PARTY_LICENSES.txt.
 // Bundled: marked, DOMPurify and highlight.js (its core and some languages).
 
 import { build, transform } from 'esbuild';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -70,6 +71,8 @@ await Promise.all([
   build({ ...common, entryPoints: ['src/global.js'], format: 'iife', outfile: 'dist/md-pages-viewer.js' }),
   build({ ...common, entryPoints: ['src/index.js'], format: 'esm', outfile: 'dist/md-pages-viewer.mjs' }),
 ]);
+
+await copyFile(`${root}src/md-pages-viewer.d.ts`, `${root}dist/md-pages-viewer.d.ts`);
 
 // Mermaid is loaded with import() from a URL known only at run time (spec
 // 5.4). The user's bundler must leave it alone: webpack would put an empty

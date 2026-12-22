@@ -20,7 +20,7 @@
 
 - 業務アプリや管理画面に、操作マニュアルやヘルプを組み込みたいとき
 - マニュアルの本文を DB や S3 に置き、アプリを再デプロイせずに書き換えたいとき
-- 開いている画面の説明を、その画面からすぐ開きたいとき（`currentId` で開くページを指定します）
+- 開いている画面の説明を、その画面からすぐ開きたいとき（`currentId` で、開くページと見出しを指定します）
 
 VitePress や Docusaurus のような静的サイトジェネレーターは、Markdown からマニュアル用の別のサイトを作ります。md-pages-viewer は、今あるアプリの画面の中に置き、ページのデータを実行時に受け取って表示します。
 
@@ -43,7 +43,7 @@ CDN から読み込みます。
 <script src="https://cdn.jsdelivr.net/npm/md-pages-viewer@1/dist/md-pages-viewer.js"></script>
 ```
 
-外部の CDN に接続できない環境では、`md-pages-viewer.js` を自分のサーバーに置いて読み込みます。CSS はこのファイルに含まれているので、`<link>` は要りません。ファイルの大きさは約317KB（gzip で約99KB）で、Markdown の変換（marked）とサニタイズ（DOMPurify）とコードの色分け（highlight.js）を含みます。
+外部の CDN に接続できない環境では、`md-pages-viewer.js` を自分のサーバーに置いて読み込みます。CSS はこのファイルに含まれているので、`<link>` は要りません。ファイルの大きさは約320KB（gzip で約100KB）で、Markdown の変換（marked）とサニタイズ（DOMPurify）とコードの色分け（highlight.js）を含みます。
 
 ビルドするプロジェクトでは npm からインストールします。
 
@@ -55,7 +55,7 @@ npm install md-pages-viewer
 import { MdPagesViewer } from 'md-pages-viewer';
 ```
 
-`import` するだけで `<md-pages-viewer>` タグも使えるようになります。
+`import` するだけで `<md-pages-viewer>` タグも使えるようになります。TypeScript の型も入っています。React と Vue での書き方は「[React・Vue で使う](#reactvue-で使う)」にあります。
 
 ## 使い方
 
@@ -82,6 +82,70 @@ const viewer = new MdPagesViewer('#manual', {
 
 // 表示後のオプションの変更は element のプロパティで
 viewer.element.currentId = 'faq';
+```
+
+`currentId` には、ページの ID の後に `#` と見出しを付けて、開く見出しも指定できます。画面の項目の横に「?」を置き、その項目の説明を開くときなどに使います。
+
+```js
+viewer.element.currentId = 'login#手順';
+```
+
+- 書き方は本文のリンク（`?page=login#手順`）の `login#手順` の部分と同じです。属性でも `current-id="login#手順"` と書けます
+- 同じページを表示しているときは、その見出しへ移ります。同じ値を設定し直しても、もう一度移ります
+- 見出しがないときは、ページの先頭を表示します
+- `#` を含む ID のページが一覧にあるときは、そのページを開きます
+
+高さを指定したビューアーでは、見出しへ移っても本文の場所の中だけがスクロールし、組み込み先のページは動きません。
+
+### React・Vue で使う
+
+サーバー側で画面を描く構成（Next.js・Nuxt など）でも、そのまま `import` できます。サーバー側では何も描かず、ブラウザーで動き始めてから表示します。
+
+React では、`useEffect` の中で作ります（Next.js 16.5・React 19.3 で確認）。
+
+```tsx
+'use client';
+
+import { useEffect, useRef } from 'react';
+import { MdPagesViewer, type MdPage } from 'md-pages-viewer';
+
+export function Manual({ pages, currentId }: { pages: MdPage[]; currentId?: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const viewer = useRef<MdPagesViewer>(null);
+
+  useEffect(() => {
+    if (!box.current) return;
+    viewer.current ??= new MdPagesViewer(box.current, { pages });
+    viewer.current.element.pages = pages;
+    viewer.current.element.currentId = currentId;
+  }, [pages, currentId]);
+
+  return <div ref={box} style={{ height: 600 }} />;
+}
+```
+
+JSX に `<md-pages-viewer>` タグを直接書く場合、サーバー側で描いた画面では、React が配列の `pages` を要素に渡さないため、何も表示されません。`pages` に URL を渡す場合は表示されます。
+
+Vue ではタグをそのまま書けます（Nuxt 4.7 で確認）。配列は `.prop` を付けて渡します。
+
+```vue
+<script setup>
+import 'md-pages-viewer';
+
+const pages = [{ id: 'login', parentId: null, title: 'ログイン方法', md: '# ログイン方法' }];
+</script>
+
+<template>
+  <md-pages-viewer :pages.prop="pages" current-id="login" />
+</template>
+```
+
+Vue には、`md-pages-viewer` がタグであることを設定で知らせます。Nuxt では `nuxt.config.ts` に次のように書きます。
+
+```ts
+export default defineNuxtConfig({
+  vue: { compilerOptions: { isCustomElement: (tag) => tag === 'md-pages-viewer' } },
+});
 ```
 
 ## ページのデータ
@@ -162,7 +226,7 @@ viewer.element.currentId = 'faq';
 | オプション | タグの属性 | 型 | 内容 |
 | --- | --- | --- | --- |
 | `pages` | `pages`（URL のみ） | 配列 / URL | ページのデータ、またはそれを返す URL |
-| `currentId` | `current-id` | string / number | 表示するページの ID。最初の表示では URL の `?page=` を優先します。表示後に設定するとそのページに切り替わります |
+| `currentId` | `current-id` | string / number | 表示するページの ID。`"login#手順"` のように見出しも指定できます（「使い方」を参照）。最初の表示では URL の `?page=` を優先します。表示後に設定するとそのページに切り替わります |
 | `baseUrl` | `base-url` | string | `md` のページの相対パスの基準。未指定時は組み込み先ページの URL |
 | `imageResolver` | なし | 関数 | 画像のパスとページのデータを受け取り、表示用の URL を返す関数 |
 | `fetch` | なし | 関数 | 一覧と本文の取得に使う関数（ブラウザの `fetch` と同じ引数・戻り値）。別オリジンの API に Cookie や認証ヘッダーを付けるときに使います |

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, parseRelated, parseUpdatedAt, resolveInitialPage } from '../../src/pages.js';
+import { buildModel, pageTarget, parseRelated, parseUpdatedAt, resolveInitialPage } from '../../src/pages.js';
 
 const collect = () => {
   const warnings = [];
@@ -196,4 +196,22 @@ test('related: entries keep a trimmed href and title (null when not given); miss
   ]);
   assert.deepEqual(buildModel([{ id: 'a', parentId: null, title: 'A', md: '', related: [{ href: '?page=b' }] }]).get('a').related, [{ title: null, href: '?page=b' }]);
   assert.deepEqual(buildModel([{ id: 'a', parentId: null, title: 'A', md: '' }]).get('a').related, []);
+});
+
+test('[データ/見出しの指定] currentId names a page, or a heading of it after "#"', () => {
+  const model = buildModel([{ id: 'login', parentId: null, title: 'a' }, { id: 7, parentId: null, title: 'b' }, { id: 'c#', parentId: null, title: 'c' }, { id: 'c#1', parentId: null, title: 'd' }], () => {});
+  assert.deepEqual(pageTarget(model, 'login'), { id: 'login', hash: '' });
+  assert.deepEqual(pageTarget(model, 'login#手順'), { id: 'login', hash: '手順' });
+  assert.deepEqual(pageTarget(model, 'login#%E6%89%8B%E9%A0%86'), { id: 'login', hash: '手順' });
+  assert.deepEqual(pageTarget(model, 'login#100%'), { id: 'login', hash: '100%' });
+  assert.deepEqual(pageTarget(model, 'login#a#b'), { id: 'login', hash: 'a#b' });
+  assert.deepEqual(pageTarget(model, 'login#'), { id: 'login', hash: '' });
+  assert.deepEqual(pageTarget(model, 7), { id: '7', hash: '' });
+  assert.deepEqual(pageTarget(model, '7#x'), { id: '7', hash: 'x' });
+  // An id with "#" in it, as written in the list, comes first.
+  assert.deepEqual(pageTarget(model, 'c#1'), { id: 'c#1', hash: '' });
+  // No such page: the whole value is what was not found.
+  assert.deepEqual(pageTarget(model, 'none#x'), { id: 'none#x', hash: '' });
+  assert.deepEqual(pageTarget(model, '#x'), { id: '#x', hash: '' });
+  assert.deepEqual(pageTarget(model, undefined), { id: null, hash: '' });
 });
