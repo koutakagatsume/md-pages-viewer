@@ -17,6 +17,8 @@ const escapeHtml = (value) =>
 // only the values with the key, and takes the key off).
 export const LINES_ATTRIBUTE = 'data-mpv-lines';
 const LINES = Symbol('lines');
+// Marks the parts of footnotes (spec 5.4) the same way, until they are sanitized.
+const NOTE_ATTRIBUTE = 'data-mpv-note';
 const BLOCKS_WITH_LINES = ['heading', 'paragraph', 'table', 'list', 'blockquote', 'code', 'hr', 'html'];
 // marked's own renderers, for the HTML the block would have had anyway.
 const plain = new Renderer();
@@ -48,6 +50,127 @@ const marked = new Marked({
   },
 });
 
+// ---- footnotes: "[^1]" and "[^1]: the note", written as on GitHub (spec 5.4) ----
+
+/**
+ * The footnotes of the Markdown being rendered: `defs` as written, by name;
+ * `used`, those referred to, in the order of their first references (their
+ * numbers). marked's extensions below have no other place for it: a render
+ * is one synchronous run, and starts it anew.
+ */
+let notes = { key: '', defs: new Map(), used: new Map() };
+const noteName = (name) => name.toLowerCase();
+
+marked.use({
+  extensions: [
+    {
+      name: 'footnoteDef',
+      level: 'block',
+      // Ends a paragraph written right above.
+      start(src) {
+        const at = src.search(/\n {0,3}\[\^[^\]\s]+\]:/);
+        return at < 0 ? undefined : at + 1;
+      },
+      // The note goes on in the lines indented by four spaces or a tab.
+      tokenizer(src) {
+        const match = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*([^\n]*(?:\n(?: {4}|\t)[^\n]*|\n[ \t]*(?=\n(?: {4}|\t)))*)(?:\n+|$)/.exec(src);
+        if (!match) return undefined;
+        const token = { type: 'footnoteDef', raw: match[0], tokens: [] };
+        this.lexer.blockTokens(match[2].replace(/^(?: {4}|\t)/gm, ''), token.tokens);
+        const name = noteName(match[1]);
+        if (!notes.defs.has(name)) notes.defs.set(name, token);
+        return token;
+      },
+      renderer: () => '',
+    },
+    {
+      name: 'footnoteRef',
+      level: 'inline',
+      start(src) {
+        const at = src.indexOf('[^');
+        return at < 0 ? undefined : at;
+      },
+      // Without a note of that name it is not a reference: "[^1](url)" stays a
+      // link. The notes are all known here: marked reads the text inside
+      // blocks after all the blocks. Nor is it one in the text of a link or an
+      // image (inLink).
+      tokenizer(src) {
+        const match = /^\[\^([^\]\s]+)\]/.exec(src);
+        if (!match || this.lexer.state.inLink || !notes.defs.has(noteName(match[1]))) return undefined;
+        return { type: 'footnoteRef', raw: match[0], name: noteName(match[1]) };
+      },
+      renderer({ name }) {
+        let note = notes.used.get(name);
+        if (!note) notes.used.set(name, (note = { number: notes.used.size + 1, refs: 0 }));
+        note.refs += 1;
+        // The word joiner keeps the number on the line of the word before it.
+        return `<sup ${NOTE_ATTRIBUTE}="${notes.key}ref">\u2060<a id="${refId(note.number, note.refs)}" href="#${noteId(note.number)}">${note.number}</a></sup>`;
+      },
+    },
+  ],
+});
+
+const noteId = (number) => `mpv-footnote-${number}`;
+const refId = (number, ref) => `mpv-footnote-ref-${number}${ref > 1 ? `-${ref}` : ''}`;
+
+/** The notes referred to, for the end of the body, each with a way back to every place that refers to it. */
+function footnoteList() {
+  let items = '';
+  // A note may refer to others: `used` grows while they are rendered.
+  const bodies = [];
+  for (const [name, note] of notes.used) bodies.push([note, notes.defs.get(name)[LINES], marked.parser(notes.defs.get(name).tokens)]);
+  for (const [{ number, refs }, lines, html] of bodies) {
+    let back = '';
+    for (let ref = 1; ref <= refs; ref++) back += ` <a ${NOTE_ATTRIBUTE}="${notes.key}back" href="#${refId(number, ref)}">\u21a9${ref > 1 ? `<sup>${ref}</sup>` : ''}</a>`;
+    const end = html.search(/<\/p>\s*$/);
+    items += `<li id="${noteId(number)}"${lines ? ` ${LINES_ATTRIBUTE}="${lines}"` : ''}>${end < 0 ? html + back : html.slice(0, end) + back + html.slice(end)}</li>`;
+  }
+  return items && `<section ${NOTE_ATTRIBUTE}="${notes.key}list"><ol>${items}</ol></section>`;
+}
+
+/** Our classes, parts and words on the footnotes, once sanitized. */
+function finishFootnotes(root, labels) {
+  for (const el of root.querySelectorAll(`[${NOTE_ATTRIBUTE}]`)) {
+    const kind = el.getAttribute(NOTE_ATTRIBUTE);
+    el.removeAttribute(NOTE_ATTRIBUTE);
+    if (kind === 'list') {
+      el.className = 'mpv-footnotes';
+      el.setAttribute('part', 'footnotes');
+      el.setAttribute('aria-label', labels.list ?? 'Footnotes');
+      continue;
+    }
+    const link = kind === 'ref' ? el.querySelector('a') : el;
+    // After an <a> left open in the body, the parser moves the number out of its <sup>.
+    if (!link) continue;
+    el.classList.add(`mpv-footnote-${kind}`);
+    link.setAttribute('part', `footnote-${kind}`);
+    link.setAttribute('aria-label', kind === 'ref' ? (labels.ref?.(Number(link.textContent)) ?? link.textContent) : (labels.back ?? 'Back'));
+    const id = link.getAttribute('href').slice(1);
+    link.setAttribute(`${MARK}link`, 'note');
+    link.setAttribute(`${MARK}hash`, id);
+  }
+}
+
+// ---- front matter: settings for other tools at the top of a file (spec 5.4) ----
+
+const SETTING = /^["']?[A-Za-z_][\w.-]*["']?[ \t]*:(?:[ \t]|$)/;
+
+/**
+ * The Markdown without the settings ("title: ...") between two "---" at its
+ * top, left as that many empty lines so the lines after them keep their
+ * numbers. Only when the first line is one, right after "---", and every
+ * other is one too or belongs to one (indented, a list item, a comment):
+ * a body that begins with a rule stays as it is.
+ */
+function hideFrontMatter(markdown) {
+  if (!/^\ufeff?---[ \t]*[\r\n]/.test(markdown)) return markdown;
+  const lines = markdown.split(/\r\n|\r|\n/);
+  const end = lines.findIndex((line, i) => i > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
+  if (end < 2) return markdown;
+  const settings = lines.slice(1, end).filter((line, i) => i === 0 || !/^(?:[ \t]|#|- |$)/.test(line));
+  return settings.every((line) => SETTING.test(line)) ? '\n'.repeat(end + 1) + lines.slice(end + 1).join('\n') : markdown;
+}
+
 /**
  * The HTML of the Markdown, with the lines of each block at the top (sourceLines).
  * marked reads "\r\n" and "\r" as one line break, as the lines are counted here.
@@ -65,15 +188,15 @@ function parseWithLines(markdown, key) {
     if (start < 0) break;
     line += breaks(src.slice(offset, start));
     const body = token.raw.replace(/\n+$/, '');
-    if (body && BLOCKS_WITH_LINES.includes(token.type)) token[LINES] = `${key}${line}-${line + breaks(body)}`;
+    if (body && (BLOCKS_WITH_LINES.includes(token.type) || token.type === 'footnoteDef')) token[LINES] = `${key}${line}-${line + breaks(body)}`;
     line += breaks(token.raw);
     offset = start + token.raw.length;
   }
   return marked.parser(tokens);
 }
 
-/** A key for one render's line marks: nothing in the Markdown can know it. */
-function linesKey() {
+/** A key for one render's marks (lines, footnotes): nothing in the Markdown can know it. */
+function renderKey() {
   const values = new Uint32Array(2);
   crypto.getRandomValues(values);
   return `${values[0].toString(36)}${values[1].toString(36)}:`;
@@ -173,30 +296,37 @@ const SHORT_CELL = 6;
  *   link: (href: string) => {type: string, id?: string, hash?: string, url?: string},
  *   pageHref: (id: string, hash: string) => string,
  * }} resolve
- * @param {{inert?: boolean, calloutLabels?: Record<string, string>, highlight?: boolean, sourceLines?: boolean}} [options]
+ * @param {{inert?: boolean, calloutLabels?: Record<string, string>, footnoteLabels?: {list?: string, ref?: (number: number) => string, back?: string}, highlight?: boolean, sourceLines?: boolean}} [options]
  *   inert: keep the result in the template's document, which has no browsing
  *   context, so nothing in it ever loads (for reading text only). Otherwise
  *   the result belongs to the page's document. calloutLabels: the heading of
  *   each kind of callout (note, tip, important, warning, caution), in the
- *   viewer's language; a kind not given is headed by its name. highlight:
+ *   viewer's language; a kind not given is headed by its name.
+ *   footnoteLabels: the names, for screen readers, of the list of footnotes,
+ *   of a reference to one and of the way back. highlight:
  *   colour the code blocks whose language is known (spec 5.4). sourceLines:
  *   mark each block at the top with the lines it was written on (spec 5.4).
  * @returns {DocumentFragment}
  */
-export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels = {}, highlight = false, sourceLines = false } = {}) {
+export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels = {}, footnoteLabels = {}, highlight = false, sourceLines = false } = {}) {
   const template = document.createElement('template');
-  const key = sourceLines ? linesKey() : null;
-  template.innerHTML = trustedHtml(key ? parseWithLines(markdown, key) : marked.parse(markdown));
+  const key = renderKey();
+  const shown = hideFrontMatter(markdown);
+  notes = { key, defs: new Map(), used: new Map() };
+  template.innerHTML = trustedHtml(sourceLines ? parseWithLines(shown, key) : marked.parse(shown));
   // Everything below works on this one tree and it is never serialized and
   // parsed again, so what we resolve is exactly what gets sanitized.
   const root = template.content.ownerDocument.createElement('div');
+  root.append(template.content);
+  // Parsed on its own, so a tag left open in the body does not take it in.
+  template.innerHTML = trustedHtml(footnoteList());
   root.append(template.content);
   if (highlight) highlightBlocks(root);
 
   for (const el of root.querySelectorAll('*')) {
     for (const { name, value } of [...el.attributes]) {
       if (!name.startsWith(MARK)) continue;
-      if (key && name === LINES_ATTRIBUTE && value.startsWith(key)) el.setAttribute(name, value.slice(key.length));
+      if ((name === LINES_ATTRIBUTE || name === NOTE_ATTRIBUTE) && value.startsWith(key)) el.setAttribute(name, value.slice(key.length));
       else el.removeAttribute(name);
     }
     // Our parts are found by these class names; content must not pose as
@@ -289,6 +419,7 @@ export function renderMarkdown(markdown, resolve, { inert = false, calloutLabels
       a.setAttribute('rel', 'noopener noreferrer');
     }
   }
+  finishFootnotes(root, footnoteLabels);
   // Moving the nodes into the page's document is what starts images and
   // media loading.
   const fragment = (inert ? root.ownerDocument : document).createDocumentFragment();

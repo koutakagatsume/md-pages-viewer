@@ -67,12 +67,30 @@ export function parseUpdatedAt(value) {
 }
 
 /**
+ * A page's keywords (spec 4): other names it is searched by. Not an array,
+ * or an entry that is not a string or is blank, is warned about and left out.
+ * @returns {string[]}
+ */
+export function parseKeywords(value, id, warn) {
+  if (isMissing(value)) return [];
+  if (!Array.isArray(value)) {
+    warn(`keywords of page "${id}" is not an array; it is not used.`);
+    return [];
+  }
+  return value.flatMap((entry, index) => {
+    if (typeof entry === 'string' && entry.trim() !== '') return [entry.trim()];
+    warn(`keywords[${index}] of page "${id}" is not a word; it is not used.`);
+    return [];
+  });
+}
+
+/**
  * @param {unknown[]} input
  * @param {(message: string) => void} warn
  */
 export function buildModel(input, warn = () => {}) {
   // md and src both null: the page has no body; it shows its child pages (spec 5.4).
-  /** @type {Map<string, {id: string, parentId: string|null, title: string, description: string|null, thumbnail: string|null, updatedAt: {time: number, dateOnly: boolean, iso: string}|null, related: {title: string|null, href: string}[], md: string|null, src: string|null, order: number|null, index: number, raw: object}>} */
+  /** @type {Map<string, {id: string, parentId: string|null, title: string, description: string|null, thumbnail: string|null, updatedAt: {time: number, dateOnly: boolean, iso: string}|null, related: {title: string|null, href: string}[], keywords: string[], md: string|null, src: string|null, order: number|null, index: number, raw: object}>} */
   const byId = new Map();
   const list = Array.isArray(input) ? input : [];
 
@@ -110,6 +128,8 @@ export function buildModel(input, warn = () => {}) {
       updatedAt: updatedAt ?? null,
       // Links to related pages and resources, shown with the body (spec 5.4).
       related: parseRelated(raw.related, id, warn),
+      // Other names the page is searched by (spec 5.4).
+      keywords: parseKeywords(raw.keywords, id, warn),
       md,
       src,
       order: typeof raw.order === 'number' && Number.isFinite(raw.order) ? raw.order : null,

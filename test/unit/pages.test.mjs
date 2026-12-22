@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildModel, pageTarget, parseRelated, parseUpdatedAt, resolveInitialPage } from '../../src/pages.js';
+import { buildModel, pageTarget, parseKeywords, parseRelated, parseUpdatedAt, resolveInitialPage } from '../../src/pages.js';
 
 const collect = () => {
   const warnings = [];
@@ -176,6 +176,23 @@ test('updatedAt is kept on the page; one that is not a date is warned about and 
   assert.equal(model.get('b').updatedAt, null);
   assert.equal(model.get('c').updatedAt, null);
   assert.deepEqual(warnings, ['updatedAt of page "b" is not a date (YYYY-MM-DD, or a date and time such as 2026-11-14T10:30:00+09:00); it is not shown.']);
+});
+
+test('keywords: trimmed words; missing is none; not an array, or an entry that is not a word, is warned about and left out', () => {
+  const { warnings, warn } = collect();
+  assert.deepEqual(parseKeywords(undefined, 'p', warn), []);
+  assert.deepEqual(parseKeywords(null, 'p', warn), []);
+  assert.deepEqual(parseKeywords([' サインイン ', 'ログオン', '', '  ', 3, null], 'p', warn), ['サインイン', 'ログオン']);
+  assert.deepEqual(parseKeywords('サインイン', 'q', warn), []);
+  assert.deepEqual(warnings, [
+    'keywords[2] of page "p" is not a word; it is not used.',
+    'keywords[3] of page "p" is not a word; it is not used.',
+    'keywords[4] of page "p" is not a word; it is not used.',
+    'keywords[5] of page "p" is not a word; it is not used.',
+    'keywords of page "q" is not an array; it is not used.',
+  ]);
+  assert.deepEqual(buildModel([{ id: 'a', parentId: null, title: 'A', md: '', keywords: ['別名'] }]).get('a').keywords, ['別名']);
+  assert.deepEqual(buildModel([{ id: 'a', parentId: null, title: 'A', md: '' }]).get('a').keywords, []);
 });
 
 test('related: entries keep a trimmed href and title (null when not given); missing is none; not an array or no href is warned about and left out', () => {

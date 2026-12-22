@@ -10,6 +10,7 @@
 | md | string | md か src | 本文のMarkdown |
 | src | string | md か src | mdファイルのURL |
 | order | number | 任意 | 同じ階層内の並び順 |
+| keywords | array | 任意 | 別の呼び方。この語でも検索で見つかる |
 
 ## 例
 

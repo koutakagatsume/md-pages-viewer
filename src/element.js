@@ -36,8 +36,9 @@ const ATTRIBUTES = {
 const SEARCH_MARK_MODES = ['bar', 'nav', 'mark', 'off'];
 
 // Words in these are not marked: our controls, our words (the callout titles,
-// which the search leaves out too) and what we add after the body.
-const HIT_SKIP = 'button, svg, script, style, textarea, .mpv-callout-title, .mpv-updated, .mpv-related, .mpv-visually-hidden, .mpv-diagram';
+// which the search leaves out too), the numbers of footnotes and what we
+// add after the body.
+const HIT_SKIP = 'button, svg, script, style, textarea, .mpv-callout-title, .mpv-footnote-ref, .mpv-footnote-back, .mpv-updated, .mpv-related, .mpv-visually-hidden, .mpv-diagram';
 
 /** At most this many search results are listed (spec 5.4). */
 const SEARCH_RESULTS_SHOWN = 50;
@@ -286,9 +287,10 @@ const WITH_MARKS = /[\s\S][\uff9e\uff9f\p{M}]*/gu;
 const charsOf = (text) => (FOLLOWING_MARK.test(text) ? text.match(WITH_MARKS) : text);
 
 /**
- * Text for matching (spec 5.4): NFKC (full/half width alike) and lower case,
- * per character, with where in the original each character came from (from
- * and to, exclusive), so a match can be marked in the text as written.
+ * Text for matching (spec 5.4): NFKC (full/half width alike), lower case and
+ * hiragana for katakana, per character, with where in the original each
+ * character came from (from and to, exclusive), so a match can be marked in the
+ * text as written.
  * @returns {{text: string, from: number[], to: number[]}}
  */
 function foldForSearch(original) {
@@ -308,12 +310,15 @@ function foldForSearch(original) {
   return { text, from, to };
 }
 
+// Katakana that have a hiragana, 0x60 before them: ァ to ヶ, ヽ and ヾ.
+const KATAKANA = /[\u30a1-\u30f6\u30fd\u30fe]/g;
+
 // Each character folded once: a list of many pages holds few distinct characters.
 const foldedChars = new Map();
 function foldChar(char) {
   let folded = foldedChars.get(char);
   if (folded === undefined) {
-    folded = char.normalize('NFKC').toLowerCase();
+    folded = char.normalize('NFKC').toLowerCase().replace(KATAKANA, (kana) => String.fromCharCode(kana.charCodeAt(0) - 0x60));
     foldedChars.set(char, folded);
   }
   return folded;
@@ -415,6 +420,14 @@ function snippetOf(text, words) {
   return fragment;
 }
 
+/** A heading's words as written: without the numbers of footnotes in it. */
+function wordsOf(heading) {
+  if (!heading.querySelector('.mpv-footnote-ref')) return heading.textContent;
+  const copy = heading.cloneNode(true);
+  for (const ref of copy.querySelectorAll('.mpv-footnote-ref')) ref.remove();
+  return copy.textContent;
+}
+
 /**
  * Gives every heading under `container` an id (spec 5.4) and returns the
  * headings in order. `taken` holds the ids already in use and is updated.
@@ -425,7 +438,7 @@ function assignHeadingIds(container, taken) {
   const headings = [...container.querySelectorAll('h1, h2, h3, h4, h5, h6')];
   for (const heading of headings) {
     if (heading.id) continue;
-    heading.id = headingId(heading.textContent, taken);
+    heading.id = headingId(wordsOf(heading), taken);
     taken.add(heading.id);
   }
   return headings;
@@ -676,6 +689,8 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   #tocHold = null;
   // The heading shown for a moment on arriving there (see #markTarget).
   #target = null;
+  // Watches for the footnote gone to, to mark it once it is in view (#goToNote).
+  #noteSeen = null;
   // Enlarging body images (spec 5.4): which can be enlarged follows their
   // size (#updateZoomable); the attributes put on each to make it a control,
   // so that only ours are taken off again; the image enlarged now.
@@ -1580,6 +1595,11 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
         warning: this.#text('calloutWarning'),
         caution: this.#text('calloutCaution'),
       },
+      footnoteLabels: {
+        list: this.#text('footnotes'),
+        ref: (number) => this.#text('footnoteRef', number),
+        back: this.#text('footnoteBack'),
+      },
       highlight: this.#shownUnlessOff('codeHighlight'),
       sourceLines,
     });
@@ -1786,7 +1806,8 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     }
     // A callout's heading is our word for its kind, not the page's text:
     // it is not searched, and it would differ with the language.
-    for (const title of fragment.querySelectorAll('.mpv-callout-title')) title.remove();
+    // The numbers of footnotes and the ways back would cut the words around them.
+    for (const ours of fragment.querySelectorAll('.mpv-callout-title, .mpv-footnote-ref, .mpv-footnote-back')) ours.remove();
     // A draw.io diagram is searched by its words (names and labels), not its XML.
     for (const code of fragment.querySelectorAll('pre > code.language-drawio')) code.textContent = drawioWords(code.textContent);
     const taken = new Set([...fragment.querySelectorAll('[id]')].map((el) => el.id));
@@ -1842,7 +1863,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     const taken = new Set([...this.shadowRoot.querySelectorAll('[id]')].map((el) => el.id));
     const toc = assignHeadingIds(this.#ui.content, taken)
       .filter((heading) => heading.localName === 'h2' || heading.localName === 'h3')
-      .map((heading) => ({ id: heading.id, level: heading.localName, text: heading.textContent.trim(), heading }));
+      .map((heading) => ({ id: heading.id, level: heading.localName, text: wordsOf(heading).trim(), heading }));
     // Before it scrolls: the bar above the body moves the body down.
     this.#applyHits();
     this.#setToc(toc);
@@ -2527,10 +2548,11 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     }
     content.append(fragment);
     for (const heading of assignHeadingIds(content, new Set())) heading.id = `mpv-book-${index}-${heading.id}`;
+    for (const note of content.querySelectorAll('.mpv-footnotes > ol > li, .mpv-footnote-ref a')) note.id = `mpv-book-${index}-${note.id}`;
     for (const details of content.querySelectorAll('details')) details.open = true;
     for (const link of content.querySelectorAll('a[data-mpv-link]')) {
       const hash = link.dataset.mpvHash || '';
-      if (link.dataset.mpvLink === 'hash') link.setAttribute('href', hash ? `#mpv-book-${index}-${hash}` : `#mpv-book-${index}`);
+      if (link.dataset.mpvLink === 'hash' || link.dataset.mpvLink === 'note') link.setAttribute('href', hash ? `#mpv-book-${index}-${hash}` : `#mpv-book-${index}`);
       else if (link.dataset.mpvLink === 'page' && places.has(link.dataset.mpvId)) {
         const at = places.get(link.dataset.mpvId);
         link.setAttribute('href', hash ? `#mpv-book-${at}-${hash}` : `#mpv-book-${at}`);
@@ -2702,7 +2724,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   #addHeadingLinks() {
     if (!this.#paramName()) return;
     for (const heading of this.#ui.content.querySelectorAll('h2[id], h3[id], h4[id], h5[id], h6[id]')) {
-      const label = this.#text('copyLink', heading.textContent.trim());
+      const label = this.#text('copyLink', wordsOf(heading).trim());
       heading.append(h('button', { type: 'button', class: 'mpv-heading-link', part: 'heading-link', 'aria-label': label, title: label }, ICONS.link()));
     }
   }
@@ -3150,15 +3172,18 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
    * fade back (styles.css). It carries the part target-heading meanwhile:
    * until the animation ends, or for TARGET_MARK_TIME when the host has
    * taken the animation away (::part(target-heading) { animation: none }),
-   * as then no animationend comes. Not with prefers-reduced-motion.
+   * as then no animationend comes. Not with prefers-reduced-motion. A
+   * footnote gone to, or the number gone back to, is marked the same way with
+   * the part target-footnote; with prefers-reduced-motion its background
+   * just stays for that time, as nothing else tells which of the notes it is.
    */
-  #markTarget(heading) {
+  #markTarget(heading, part = 'target-heading') {
     this.#unmarkTarget();
-    if (!heading.isConnected || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!heading.isConnected || (part === 'target-heading' && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
     // The same heading again: taken off and put back, its animation starts over.
     void heading.offsetWidth;
-    heading.classList.add('mpv-target-heading');
-    heading.part.add('target-heading');
+    heading.classList.add(`mpv-${part}`);
+    heading.part.add(part);
     const done = (event) => {
       if (event.target === heading) this.#unmarkTarget();
     };
@@ -3167,19 +3192,19 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     // Ours, or the host's through ::part(), as long as it comes to an end.
     const ending = heading.getAnimations().some((animation) => animation instanceof CSSAnimation && Number.isFinite(animation.effect?.getComputedTiming().endTime));
     const timer = ending ? 0 : setTimeout(() => this.#unmarkTarget(), TARGET_MARK_TIME);
-    this.#target = { heading, done, timer };
+    this.#target = { heading, part, done, timer };
   }
 
   #unmarkTarget() {
     const target = this.#target;
     if (!target) return;
     this.#target = null;
-    const { heading, done, timer } = target;
+    const { heading, part, done, timer } = target;
     clearTimeout(timer);
     heading.removeEventListener('animationend', done);
     heading.removeEventListener('animationcancel', done);
-    heading.classList.remove('mpv-target-heading');
-    heading.part.remove('target-heading');
+    heading.classList.remove(`mpv-${part}`);
+    heading.part.remove(part);
     if (heading.classList.length === 0) heading.removeAttribute('class');
     if (heading.part.length === 0) heading.removeAttribute('part');
   }
@@ -3666,7 +3691,31 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     } else if (kind === 'hash') {
       event.preventDefault();
       this.#goToHash(link.dataset.mpvHash || '');
+    } else if (kind === 'note') {
+      event.preventDefault();
+      this.#goToNote(link.dataset.mpvHash);
     }
+  }
+
+  /**
+   * From the number of a footnote to the note, or back (spec 5.4): brought to
+   * the middle of the view, marked for a moment once it has come into view
+   * (a long page takes over a second to scroll), and focused, for the keyboard
+   * and screen readers. The host's URL is left as it is.
+   */
+  #goToNote(id) {
+    const target = this.#findInBody(id);
+    if (!target) return;
+    this.#openDetailsAround(target);
+    this.#revealHit(target);
+    this.#noteSeen?.disconnect();
+    this.#noteSeen = new IntersectionObserver((entries, observer) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      this.#markTarget(target, 'target-footnote');
+    });
+    this.#noteSeen.observe(target);
+    (target.localName === 'li' ? target.querySelector('.mpv-footnote-back') : target)?.focus({ preventScroll: true });
   }
 
   #closeSidebar() {
@@ -3726,12 +3775,12 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   // ---- search (spec 5.4) ----
 
   /**
-   * Searches page titles, descriptions, headings and body text, and lists
-   * the matches under the search box in the toolbar. Titles and descriptions
-   * of all pages count at once; headings and body text count once that page
+   * Searches page titles, descriptions, keywords, headings and body text, and
+   * lists the matches under the search box in the toolbar. Titles, descriptions
+   * and keywords of all pages count at once; headings and body text count once that page
    * has been read (#prepareSearch), a body given as `src` once it has been
-   * fetched too (not with searchSrc false: then only its title and
-   * description count). Until all are read, the results so far are shown
+   * fetched too (not with searchSrc false: then only its title, description
+   * and keywords count). Until all are read, the results so far are shown
    * with a "searching" note.
    * `show` is false when the results are only made again (a new list, more
    * pages read). `readMs`: how long to read page bodies first, if any are left.
@@ -3764,7 +3813,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
         const page = model.get(id);
         const text = this.#searchTextOf(page);
         if (hasAll(text.head, words)) {
-          found.push({ rank: 0, page, hash: '', heading: null, text: page.description && hasAll(text.description, words) ? page.description : null });
+          found.push({ rank: 0, page, hash: '', heading: null, text: page.description && hasAll(text.description, words) ? page.description : this.#keywordsFound(page, text, words) });
         }
         if (text.body) {
           const outline = this.#outlineOf(page);
@@ -3815,19 +3864,25 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     if (show) results.hidden = false;
   }
 
+  /** The keywords that made a page match, to be shown with it; null when its title alone would have. */
+  #keywordsFound(page, text, words) {
+    if (page.keywords.length === 0 || hasAll(text.title, words)) return null;
+    return page.keywords.filter((keyword) => words.some((word) => foldText(keyword).includes(word))).join(' / ') || null;
+  }
+
   /**
-   * The folded text a page is matched against: its title and description
-   * at once, and its headings and body text once read (`read` reads them
+   * The folded text a page is matched against: its title, description and
+   * keywords (head) at once, and its headings and body text once read (`read` reads them
    * now). A body given as `src` is read once it is here (#markdownOf) and
    * searchSrc is not false; until then the page has no body text. A page
    * with neither `md` nor `src` has none. Kept per page; a new list has new
    * page objects.
-   * @returns {{head: string, description: string, body: null | {lead: string, sections: {heading: string, all: string}[]}}}
+   * @returns {{head: string, title: string, description: string, body: null | {lead: string, sections: {heading: string, all: string}[]}}}
    */
   #searchTextOf(page, read = false) {
     let text = this.#searchTexts.get(page);
     if (!text) {
-      text = { head: foldText(`${page.title} ${page.description ?? ''}`), description: page.description ? foldText(page.description) : '', body: null };
+      text = { head: foldText([page.title, page.description ?? '', ...page.keywords].join(' ')), title: foldText(page.title), description: page.description ? foldText(page.description) : '', body: null };
       this.#searchTexts.set(page, text);
     }
     const ready = page.md !== null ? read : page.src === null || (read && this.#searchesSrc() && this.#bodyCache.has(page.id));

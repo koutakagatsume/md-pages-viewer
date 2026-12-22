@@ -89,6 +89,15 @@
   break-inside: avoid;
 }
 
+/* On paper there is nothing to press to go back. */
+.mpv-content .mpv-footnote-back {
+  display: none;
+}
+
+.mpv-content .mpv-footnotes li {
+  break-inside: avoid;
+}
+
 .mpv-content .mpv-related-body {
   display: block !important;
 }

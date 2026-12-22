@@ -19,6 +19,8 @@ export interface MdPage {
   src?: string | null;
   /** 同じ階層内の並び順（小さい順） */
   order?: number | null;
+  /** 別の呼び方。検索で、この語でも見つかります */
+  keywords?: string[] | null;
   /** 関連リソース */
   related?: { href: string; title?: string }[] | null;
   /** 最終更新日。`"2026-11-14"` か `"2026-11-14T10:30:00+09:00"` の形、または Date */
@@ -58,6 +60,10 @@ export interface MdPagesViewerTexts {
   calloutImportant: string;
   calloutWarning: string;
   calloutCaution: string;
+  footnotes: string;
+  /** 脚注の番号を受け取ります */
+  footnoteRef: (number: number) => string;
+  footnoteBack: string;
   /** 代わりの文字のない画像では、空の文字を受け取ります */
   zoomImage: (alt: string) => string;
   /** 名前のない図では、空の文字を受け取ります */

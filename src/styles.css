@@ -917,6 +917,55 @@
   font-size: 1.05em;
 }
 
+/* ---- footnotes (spec 5.4) ---- */
+
+/* The number does not make its line taller. */
+.mpv-content .mpv-footnote-ref {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+.mpv-content :is(.mpv-footnote-ref a, .mpv-footnote-back) {
+  padding: 0 0.2em;
+  border-radius: 3px;
+  text-decoration: none;
+}
+
+.mpv-content :is(.mpv-footnote-ref a, .mpv-footnote-back):hover {
+  text-decoration: underline;
+}
+
+.mpv-content .mpv-footnotes {
+  margin-top: calc(var(--_space) * 2);
+  padding-top: calc(var(--_space) / 2);
+  border-top: 1px solid var(--_border);
+  font-size: 0.9em;
+}
+
+.mpv-content .mpv-footnote-back sup {
+  line-height: 0;
+}
+
+/* The note, or the number, just gone to. */
+.mpv-content .mpv-target-footnote {
+  border-radius: 3px;
+  animation: mpv-target-footnote 2s ease-out;
+}
+
+@keyframes mpv-target-footnote {
+  0%,
+  60% {
+    background: color-mix(in srgb, var(--_accent) 18%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mpv-content .mpv-target-footnote {
+    background: color-mix(in srgb, var(--_accent) 18%, transparent);
+    animation: none;
+  }
+}
+
 /* The button at the end of each heading of the body that copies a link to
    it (spec 5.4). Seen while the heading is pointed at, while it has the
    keyboard focus, and for a moment after a copy; faint all the time where
