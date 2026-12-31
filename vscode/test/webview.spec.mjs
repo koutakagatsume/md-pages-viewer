@@ -375,6 +375,61 @@ test('[検索] プレビューを選んでいるときの Ctrl+F で、検索の
   expect(await search.evaluate((input) => [input.selectionStart, input.selectionEnd])).toEqual([0, 2]);
 });
 
+test('[検索] 幅が 768px より狭いと、検索の欄は虫眼鏡のボタンになる。押すか Ctrl+F で広がり、外を押すと戻って語は残る。明るさのボタンは動かない', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 600 });
+  const { viewer, problems } = await openPreview(page);
+  await update(page, '# Design\n\n## Overview\n\nA booking.\n\n'.concat('Text.\n\n'.repeat(30)));
+  await expect(viewer.locator('.mpv-content h1')).toBeVisible();
+  const field = viewer.locator('.mpv-search');
+  const button = viewer.locator('.mpv-scheme-toggle');
+  const width = () => field.evaluate((el) => el.getBoundingClientRect().width);
+  const left = () => button.evaluate((el) => el.getBoundingClientRect().left);
+  const buttonLeft = await left();
+  expect(await width()).toBeLessThan(40);
+
+  await page.keyboard.press('Control+f');
+  await expect(field).toBeFocused();
+  expect(await width()).toBeGreaterThan(300);
+  expect(await left()).toBeCloseTo(buttonLeft, 0);
+  await page.keyboard.type('booking');
+  await expect(viewer.locator('.mpv-search-result').first()).toBeVisible();
+
+  await page.mouse.click(200, 560);
+  await expect(field).not.toBeFocused();
+  expect(await width()).toBeLessThan(40);
+
+  await field.click();
+  await expect(field).toHaveValue('booking');
+  await expect(viewer.locator('.mpv-search-result').first()).toBeVisible();
+  expect(await left()).toBeCloseTo(buttonLeft, 0);
+
+  // 768px 以上では、いつも欄のまま
+  await page.mouse.click(200, 560);
+  await page.setViewportSize({ width: 768, height: 600 });
+  await expect.poll(width).toBeGreaterThan(150);
+  expect(problems).toEqual([]);
+});
+
+for (const [name, size] of [['幅の狭い', { width: 360, height: 640 }], ['高さの低い', { width: 640, height: 260 }], ['幅が広く高さの低い', { width: 1000, height: 260 }]]) {
+  test(`[検索] ${name}プレビューでも、検索の結果が切れない`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const { viewer } = await openPreview(page);
+    await update(page, '# Design\n\n'.concat(...Array.from({ length: 12 }, (_, i) => `## Booking ${i}\n\nA booking.\n\n`)));
+    await expect(viewer.locator('.mpv-content h1')).toBeVisible();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.type('booking');
+    await expect(viewer.locator('.mpv-search-result').first()).toBeVisible();
+    const box = await viewer.locator('.mpv-search-results').evaluate((el) => el.getBoundingClientRect().toJSON());
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(size.width);
+    expect(box.bottom).toBeLessThanOrEqual(size.height);
+    // 最後の結果まで、結果の中でスクロールして見える
+    const last = viewer.locator('.mpv-search-result').last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 0.9 });
+  });
+}
+
 test('[図] diagrams が off のときは、Mermaid と draw.io をネットから読み込まず（CSP でも許さず）、コードのまま表示する', async ({ page }) => {
   const { viewer, requests, problems } = await openPreview(page, { diagrams: false });
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
