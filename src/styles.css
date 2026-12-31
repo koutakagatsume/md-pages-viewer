@@ -48,10 +48,20 @@
   /* The host's fixed header over the top of the view (spec 6): what stays
      in view stays below it. Used only while the page scrolls the viewer. */
   --_top: max(0px, var(--mpv-top-offset, 0px));
+  /* How high the view is while the window scrolls (dvh: without the phone's
+     address bar). In a box of the host's that scrolls, the element sets that
+     box's height instead (--_view-h). */
+  --_view: 100vh;
   --_accent: var(--mpv-color-accent, #2563eb);
   --_border: var(--mpv-color-border, rgba(127, 127, 127, 0.3));
   --_muted: color-mix(in srgb, currentColor 60%, transparent);
   --_tint: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+@supports (height: 100dvh) {
+  .mpv {
+    --_view: 100dvh;
+  }
 }
 
 .mpv *,
@@ -155,7 +165,7 @@
   position: sticky;
   top: calc(var(--_top) + var(--_bar-h, 0px));
   align-self: start;
-  max-height: calc(100vh - var(--_top) - var(--_bar-h, 0px));
+  max-height: calc(var(--_view-h, var(--_view)) - var(--_top) - var(--_bar-h, 0px));
 }
 
 /* Moved by hand instead (a wrapper that does not scroll is what sticky
@@ -446,6 +456,15 @@
   padding: 0 2em 0 2.1em;
 }
 
+/* Safari on iPhone zooms the page in when a field with letters under 16px is
+   tapped. The box stays as high as the buttons beside it. */
+@media (hover: none) and (pointer: coarse) {
+  .mpv-search {
+    height: calc(2.15em * 0.875);
+    font-size: max(16px, 1em);
+  }
+}
+
 .mpv-search::placeholder {
   color: var(--_muted);
 }
@@ -474,14 +493,19 @@
   display: none;
 }
 
+/* Under the search box, their right edges in line. The element moves them to
+   the right where they would go past its left edge (--_results-right), and
+   holds their height to what is in view (--_results-room), so that the last
+   result can be scrolled to (#placeSearchResults). */
 .mpv-search-results {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  right: var(--_results-right, 0px);
   z-index: 5;
   width: max(100%, min(26em, 100cqw - 2em));
-  max-height: 22em;
+  max-height: min(22em, max(7em, var(--_results-room, 22em)));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.3em;
   color: var(--mpv-color-text, CanvasText);
   background: var(--mpv-color-bg, Canvas);
@@ -775,8 +799,62 @@
     display: block;
   }
 
+  /* Where the page is: the parents on one line, cut off at its end, so that
+     the toolbar is as high as on a page without any. */
+  .mpv-breadcrumb ol {
+    display: block;
+    font-size: 0.8em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mpv-breadcrumb li {
+    display: inline;
+    font-size: 1em;
+  }
+
+  .mpv-breadcrumb .mpv-crumb-current {
+    display: block;
+    font-size: 1.375em;
+  }
+
+  .mpv-breadcrumb a:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The search box is a button of the toolbar with its icon, to leave the
+     room to the page's name. It is still the field itself: pressed (or reached
+     with the keyboard), it takes the focus and widens over the name, and
+     narrows again once the focus has gone from it and its results. */
   .mpv-search-box {
-    flex-basis: 9em;
+    flex: 1 1 100%;
+    margin-left: -0.6em; /* the gap beside the name, now of no width */
+  }
+
+  .mpv-search-box:not(:focus-within) {
+    flex: none;
+    width: calc(2.15em * 0.875);
+    min-width: 0;
+    margin-left: auto;
+  }
+
+  .mpv-search-box:not(:focus-within) > svg {
+    left: calc(50% - 0.5em);
+  }
+
+  .mpv-search-box:not(:focus-within) .mpv-search {
+    padding: 0;
+    text-indent: 20em; /* what was typed, or the hint, is out of the button */
+    cursor: pointer;
+  }
+
+  .mpv-search-box:not(:focus-within) .mpv-search:hover {
+    background: var(--_tint);
+  }
+
+  .mpv-search-box:not(:focus-within) .mpv-search::-webkit-search-cancel-button {
+    display: none;
   }
 
   /* The sidebar opens over the body, in the same cell, under the toolbar, so
@@ -811,6 +889,17 @@
     transition:
       transform 0.2s ease,
       visibility 0s;
+  }
+
+  /* At its end the page behind does not go on scrolling. */
+  .mpv[data-height] .mpv-sidebar {
+    overscroll-behavior: contain;
+  }
+
+  /* As high as what is in view of it (--_drawer-h, set by the element while it
+     is open), so that all of it can be scrolled to in it. */
+  .mpv[data-height='auto'] .mpv-sidebar {
+    max-height: var(--_drawer-h, calc(var(--_view-h, var(--_view)) - var(--_top) - var(--_bar-h, 0px)));
   }
 
   /* The body behind darkens and lightens with the drawer. */
@@ -1048,6 +1137,15 @@
 .mpv-content :is(.mpv-heading-link-tip, .mpv-code-copy-tip)[data-mpv-side='left'] {
   left: auto;
   right: calc(100% + 6px);
+}
+
+/* No room on either side (a narrow body): above the button. */
+.mpv-content :is(.mpv-heading-link-tip, .mpv-code-copy-tip)[data-mpv-side='above'] {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: auto;
+  right: 0;
+  translate: none;
 }
 
 /* Code blocks of the body (spec 5.4): in a frame of ours, with a button at

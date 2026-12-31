@@ -674,8 +674,12 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   #resizeObserver;
   #followTarget = null; // what we listen to while moving the side columns by hand
   #followBase = null; // the scroll base they follow (null = the window)
+  #viewBase = null; // the scroll base whose height the side columns are held to (see #updateViewHeight)
   #onFollowScroll = () => this.#placeSideColumns();
+  #onVisualViewport = () => this.#placeSearchResults(); // a phone's on-screen keyboard came or went
   #onWindowResize = () => {
+    // A box held on to though it does not scroll (#updateViewHeight) may be higher now.
+    if (this.#viewBase && scrollBase(this) !== this.#viewBase) this.#dropViewHeight();
     this.#updateFollow();
     this.#onSpyScroll();
   };
@@ -765,6 +769,8 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       this.#spyFrame = 0;
       this.#updateTocCurrent();
       this.#updateTopButton();
+      this.#fitDrawer();
+      this.#placeSearchResults();
       this.#place = this.#readingPlace();
     });
   };
@@ -779,7 +785,12 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   #onDocumentClick = (event) => {
     // A click outside the PDF button's menu closes it.
     if (this.#printMenu && !event.composedPath().some((node) => node === this.#printMenu || node === this.#ui.printButton)) this.#closePrintMenu();
-    if (!this.#searchClicks.has(event)) this.#hideSearchResults();
+    if (!this.#searchClicks.has(event)) {
+      this.#hideSearchResults();
+      // Narrow, the search box is a button again once it is left. Safari on
+      // iPhone keeps the focus in a field when a button is tapped.
+      if (this.#isNarrow() && this.shadowRoot.activeElement === this.#ui.search) this.#ui.search.blur();
+    }
     if (!this.#ui.frame.hasAttribute('data-sidebar-open')) return;
     if (this.#insideClicks.has(event)) return;
     this.#closeSidebar();
@@ -916,8 +927,18 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       true,
     );
     root.addEventListener('click', (event) => this.#handleClick(event));
+    // Narrow, the search box is a button until it has the focus (styles.css). It
+    // takes the focus once the press is over: widening while pressed, it would
+    // bring its "x" under the pointer, and that clears what was typed before.
+    const folded = () => this.#isNarrow() && this.shadowRoot.activeElement !== this.#ui.search;
+    this.#ui.search.addEventListener('mousedown', (event) => {
+      if (event.button === 0 && folded()) event.preventDefault();
+    });
+    this.#ui.search.addEventListener('click', () => {
+      if (folded()) this.#ui.search.focus({ preventScroll: true });
+    });
     this.#ui.search.addEventListener('focus', () => {
-      if (this.#searchQuery !== '') this.#ui.searchResults.hidden = false;
+      if (this.#searchQuery !== '') this.#showSearchResults();
       // Someone is about to search: start reading the page bodies now.
       this.#prepareSearch();
     });
@@ -1052,6 +1073,8 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     this.#resizeObserver.observe(this.#ui.toolbar);
     this.#resizeObserver.observe(this.#ui.hitBar);
     window.addEventListener('resize', this.#onWindowResize);
+    window.visualViewport?.addEventListener('resize', this.#onVisualViewport);
+    window.visualViewport?.addEventListener('scroll', this.#onVisualViewport);
     window.addEventListener('beforeprint', this.#onBeforePrint);
     window.addEventListener('afterprint', this.#onAfterPrint);
     this.shadowRoot.addEventListener('scroll', this.#onSpyScroll, { capture: true, passive: true });
@@ -1074,6 +1097,8 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     document.removeEventListener('click', this.#onDocumentClick);
     document.removeEventListener('keydown', this.#onDocumentKey);
     window.removeEventListener('resize', this.#onWindowResize);
+    window.visualViewport?.removeEventListener('resize', this.#onVisualViewport);
+    window.visualViewport?.removeEventListener('scroll', this.#onVisualViewport);
     window.removeEventListener('beforeprint', this.#onBeforePrint);
     window.removeEventListener('afterprint', this.#onAfterPrint);
     this.shadowRoot.removeEventListener('scroll', this.#onSpyScroll, { capture: true });
@@ -1090,6 +1115,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       clearTimeout(this.#searchPrep.timer);
       this.#searchPrep.timer = 0;
     }
+    this.#dropViewHeight();
     this.#resizeObserver.disconnect();
     this.#stopFollowing();
     this.#stopDiagramWatch();
@@ -2785,7 +2811,16 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     button.replaceChildren(ok ? ICONS.copied() : ownIcon(), tip);
     button.setAttribute('data-mpv-copied', ok ? 'done' : 'failed');
     // Kept inside the body: to the left of the button where the right has no room.
-    if (tip.getBoundingClientRect().right > this.#ui.content.getBoundingClientRect().right) tip.setAttribute('data-mpv-side', 'left');
+    // Where the left has none either, above the button.
+    if (tip.getBoundingClientRect().right > this.#ui.content.getBoundingClientRect().right) {
+      tip.setAttribute('data-mpv-side', 'left');
+      const { left } = this.#ui.content.getBoundingClientRect();
+      if (tip.getBoundingClientRect().left < left) {
+        tip.setAttribute('data-mpv-side', 'above');
+        const over = left - tip.getBoundingClientRect().left;
+        if (over > 0) tip.style.right = `${-over}px`;
+      }
+    }
     const live = this.#ui.live;
     live.textContent = '';
     live.textContent = message;
@@ -3425,6 +3460,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       this.#ui.frame.toggleAttribute('data-follow', target !== null);
     }
     this.#followBase = base;
+    this.#updateViewHeight(base);
     this.#placeSideColumns();
     // The toolbar may be somewhere else now: the heading being read is found again.
     if (moved) this.#updateTocCurrent();
@@ -3445,24 +3481,115 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
   // if any), and the side columns just under it (spec 6). Each moves down by
   // how far the layout's top has gone above that, but not past the layout's end.
   #placeSideColumns() {
-    if (!this.#followTarget) return;
+    if (!this.#followTarget) {
+      this.#fitDrawer();
+      return;
+    }
     const base = this.#followBase;
     const viewTop = (base ? base.getBoundingClientRect().top + base.clientTop : 0) + this.#topOffset();
     const layout = this.#ui.layout.getBoundingClientRect();
     const bar = this.#ui.toolbar.offsetHeight;
     const scrolled = viewTop - layout.top;
-    for (const [part, room] of [
-      [this.#ui.toolbar, layout.height - bar],
-      [this.#ui.sidebar, layout.height - bar - this.#ui.sidebar.offsetHeight],
-      [this.#ui.toc, layout.height - bar - this.#ui.toc.offsetHeight],
-    ]) {
-      // Only the sticky parts: the narrow drawer stays where it is.
+    const place = (part, room) => {
       const sticky = getComputedStyle(part).position === 'sticky';
       const offset = sticky ? Math.max(0, Math.min(scrolled, room)) : 0;
       part.style.translate = offset > 0 ? `0 ${offset}px` : '';
-    }
+    };
+    place(this.#ui.toolbar, layout.height - bar);
+    // Its height goes by where the toolbar is now, and the layout's may go by its.
+    this.#fitDrawer();
+    const under = this.#ui.layout.offsetHeight - bar;
+    place(this.#ui.sidebar, under - this.#ui.sidebar.offsetHeight);
+    place(this.#ui.toc, under - this.#ui.toc.offsetHeight);
     this.#placeHitBar(viewTop + bar);
     this.#placeTopButton();
+  }
+
+  /**
+   * The side columns are no higher than the view (styles.css). In a box of the
+   * host's that scrolls, that is the box (--_view-h), not the window: their
+   * ends would stay below its edge until the body has been scrolled to its
+   * end. The box may stop scrolling because of this, with the columns now
+   * scrolling in themselves instead. It is held on to then: let go, they would
+   * make it scroll again, and so on without end.
+   */
+  #updateViewHeight(base) {
+    const { frame, sidebar, toc } = this.#ui;
+    const auto = frame.dataset.height === 'auto';
+    let box = auto ? base : null;
+    if (auto && !base && this.#viewBase && [sidebar, toc].some((column) => column.scrollHeight > column.clientHeight + 1)) {
+      for (let node = parentOf(this); node && !box; node = parentOf(node)) {
+        if (node === this.#viewBase && !['visible', 'clip'].includes(getComputedStyle(node).overflowY)) box = node;
+      }
+    }
+    if (!box) {
+      this.#dropViewHeight();
+      return;
+    }
+    if (box !== this.#viewBase) {
+      this.#dropViewHeight();
+      this.#viewBase = box;
+      this.#resizeObserver.observe(box);
+    }
+    const height = `${Math.min(box.clientHeight, window.innerHeight)}px`;
+    if (frame.style.getPropertyValue('--_view-h') !== height) frame.style.setProperty('--_view-h', height);
+  }
+
+  #dropViewHeight() {
+    if (!this.#viewBase) return;
+    this.#resizeObserver.unobserve(this.#viewBase);
+    this.#viewBase = null;
+    this.#ui.frame.style.removeProperty('--_view-h');
+  }
+
+  /**
+   * The narrow drawer reaches from the toolbar to the bottom of what is in view
+   * (--_drawer-h, styles.css), so that every page in it can be scrolled to
+   * without moving the body: when the viewer starts halfway down the view, and
+   * at the end of the body too, where a longer one would be pushed up under
+   * the toolbar. With a body shorter than the view, the drawer itself makes
+   * the room, unless the toolbar has already moved down in it.
+   */
+  #fitDrawer() {
+    const { frame, layout, toolbar, main, hitBar, topWrap } = this.#ui;
+    if (frame.dataset.height !== 'auto' || !frame.hasAttribute('data-sidebar-open') || !this.#isNarrow()) return;
+    const bar = toolbar.getBoundingClientRect();
+    let bottom = Math.min(this.#readingView().bottom, window.innerHeight);
+    if (bar.top > layout.getBoundingClientRect().top + 1) {
+      // Where the body ends by itself: the layout may be as high as the drawer.
+      let end = -Infinity;
+      for (const part of main.children) {
+        const box = part.getBoundingClientRect();
+        if (part !== hitBar && part !== topWrap && box.height > 0) end = Math.max(end, box.bottom);
+      }
+      bottom = Math.min(bottom, end + topWrap.offsetHeight);
+    }
+    const height = `${Math.max(0, Math.floor(bottom - bar.bottom))}px`;
+    if (frame.style.getPropertyValue('--_drawer-h') !== height) frame.style.setProperty('--_drawer-h', height);
+  }
+
+  /**
+   * The results of the search (styles.css), kept inside the element's left
+   * edge, and no lower than what is in view: the window, less a phone's
+   * on-screen keyboard (the visual viewport), and any box of the host's that
+   * cuts them off.
+   */
+  #placeSearchResults() {
+    const { searchResults: results, searchBox, toolbar } = this.#ui;
+    if (results.hidden) return;
+    const bar = toolbar.getBoundingClientRect();
+    const width = results.offsetWidth;
+    const margin = Math.max(0, Math.min(16, (bar.width - width) / 2));
+    const over = bar.left + margin - (searchBox.getBoundingClientRect().right - width);
+    results.style.setProperty('--_results-right', `${-Math.max(0, Math.round(over))}px`);
+    const visual = window.visualViewport;
+    let bottom = visual ? Math.min(window.innerHeight, visual.offsetTop + visual.height) : window.innerHeight;
+    for (let node = this; node && node !== document.body && node !== document.documentElement; node = parentOf(node)) {
+      const style = getComputedStyle(node);
+      if (style.overflowY !== 'visible') bottom = Math.min(bottom, node.getBoundingClientRect().bottom);
+      if (style.position === 'fixed') break;
+    }
+    results.style.setProperty('--_results-room', `${Math.max(0, Math.floor(bottom - results.getBoundingClientRect().top - 8))}px`);
   }
 
   /**
@@ -3861,7 +3988,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     }
     if (this.#searchPrep) this.#searchPrep.shownAt = performance.now();
     this.#markSearchSelected();
-    if (show) results.hidden = false;
+    if (show) this.#showSearchResults();
   }
 
   /** The keywords that made a page match, to be shown with it; null when its title alone would have. */
@@ -4065,6 +4192,11 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
     });
   }
 
+  #showSearchResults() {
+    this.#ui.searchResults.hidden = false;
+    this.#placeSearchResults();
+  }
+
   #hideSearchResults() {
     this.#ui.searchResults.hidden = true;
   }
@@ -4084,7 +4216,7 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       const count = this.#searchLinks().length;
       if (count === 0) return;
       event.preventDefault();
-      this.#ui.searchResults.hidden = false;
+      this.#showSearchResults();
       this.#searchSelected = (this.#searchSelected + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
       this.#markSearchSelected({ reveal: true });
     } else if (event.key === 'Enter') {
