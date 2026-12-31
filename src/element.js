@@ -938,6 +938,11 @@ export class MdPagesViewerElement extends (globalThis.HTMLElement ?? class {}) {
       if (folded()) this.#ui.search.focus({ preventScroll: true });
     });
     this.#ui.search.addEventListener('focus', () => {
+      // Narrow, the field takes the gap beside the name too (styles.css). The
+      // host may have changed the gap, or hidden the name, with ::part().
+      const { breadcrumb, searchBox, toolbar } = this.#ui;
+      const gap = breadcrumb.getClientRects().length ? parseFloat(getComputedStyle(toolbar).columnGap) || 0 : 0;
+      searchBox.style.setProperty('--_name-gap', `${gap}px`);
       if (this.#searchQuery !== '') this.#showSearchResults();
       // Someone is about to search: start reading the page bodies now.
       this.#prepareSearch();

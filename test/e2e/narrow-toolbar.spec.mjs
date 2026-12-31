@@ -37,6 +37,15 @@ async function open(page, currentId = 'deep') {
 const field = (viewer) => viewer.locator('.mpv-search');
 const width = (locator) => locator.evaluate((el) => el.getBoundingClientRect().width);
 const height = (locator) => locator.evaluate((el) => el.getBoundingClientRect().height);
+/** ツールバーのボタンと検索欄のうち、重なっている組と、ツールバーの外に出ている物。 */
+const crossing = (viewer) =>
+  viewer.locator('.mpv-toolbar').evaluate((bar) => {
+    const box = bar.getBoundingClientRect();
+    const items = [...bar.querySelectorAll('button, input')].map((el) => [el.className, el.getBoundingClientRect()]).filter(([, r]) => r.width > 0);
+    const found = items.filter(([, r]) => r.left < box.left - 0.5 || r.right > box.right + 0.5).map(([name]) => `${name} が外`);
+    items.forEach(([a, p], i) => items.slice(i + 1).forEach(([b, q]) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.5 && found.push(`${a} と ${b}`)));
+    return found;
+  });
 const results = (viewer) => viewer.locator('.mpv-search-result');
 
 for (const size of [320, 390]) {
@@ -129,6 +138,35 @@ test.describe('そのほか', () => {
     await expect(field(viewer)).not.toBeFocused();
     expect(await width(field(viewer))).toBeLessThan(40);
     await expect(sidebarLink(viewer, '2段階認証')).toBeVisible();
+  });
+
+  for (const [name, css] of [
+    ['search の幅', '::part(search) { width: 100%; }'],
+    ['search の固定の幅', '::part(search) { width: 12em; flex: none; }'],
+    ['search の最小の幅と余白', '::part(search) { min-width: 12em; padding: 0 0.5em; }'],
+    ['search-input の幅', '::part(search-input) { width: 200px; min-width: 200px; }'],
+    ['search-input の余白', '::part(search-input) { padding: 0 1em 0 2.4em; margin: 0 8px; text-indent: 0; }'],
+    ['toolbar の間隔', '::part(toolbar) { gap: 2px; }'],
+  ]) {
+    test(`[表示/狭い表示幅のツールバー] 組み込み先が ::part() で変えても、虫眼鏡のボタンの大きさは変わらず、ほかのボタンに重ならない：${name}`, async ({ page }) => {
+      const viewer = await open(page);
+      const before = await width(field(viewer));
+      await page.addStyleTag({ content: `md-pages-viewer${css}` });
+      expect(await width(field(viewer))).toBeCloseTo(before, 0);
+      expect(await crossing(viewer)).toEqual([]);
+      await field(viewer).click();
+      await expect(field(viewer)).toBeFocused();
+      expect(await width(field(viewer))).toBeGreaterThan(150);
+      expect(await crossing(viewer)).toEqual([]);
+    });
+  }
+
+  test('[表示/狭い表示幅のツールバー] 組み込み先が決めた検索欄の幅は、広げたときに使う', async ({ page }) => {
+    const viewer = await open(page);
+    await page.addStyleTag({ content: 'md-pages-viewer::part(search) { width: 170px; flex: none; }' });
+    expect(await width(field(viewer))).toBeLessThan(40);
+    await field(viewer).click();
+    expect(await width(field(viewer))).toBeCloseTo(170, 0);
   });
 
   test('[表示/狭い表示幅のツールバー] 広い表示幅では、検索欄はいつも開いていて、外を押してもフォーカスの扱いはこれまでどおり', async ({ page }) => {

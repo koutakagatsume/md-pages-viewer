@@ -569,8 +569,8 @@ md-pages-viewer {
 | `sidebar-toggle` | ツールバーの左端の、サイドバーを開閉するボタン |
 | `breadcrumb` | パンくず（今の場所） |
 | `breadcrumb-item` | パンくずの各ページ。現在のページには `current` も付きます |
-| `search` | 検索欄と結果を囲む場所 |
-| `search-input` | 検索欄 |
+| `search` | 検索欄と結果を囲む場所。狭い表示幅で虫眼鏡のボタンになっている間は、幅と内側の余白の指定は使わず、押して広げると使います |
+| `search-input` | 検索欄。幅と左右の余白は、`search` と同じく、虫眼鏡のボタンになっている間は使いません |
 | `search-results` | 検索の結果の場所 |
 | `search-result` | 検索の各結果のリンク |
 | `search-mark` | 検索の結果の、一致した部分の印 |

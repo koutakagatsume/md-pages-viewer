@@ -826,16 +826,20 @@
   /* The search box is a button of the toolbar with its icon, to leave the
      room to the page's name. It is still the field itself: pressed (or reached
      with the keyboard), it takes the focus and widens over the name, and
-     narrows again once the focus has gone from it and its results. */
+     narrows again once the focus has gone from it and its results.
+     The size of the button is !important, which is stronger than the host's
+     ::part(search) and ::part(search-input): a width or padding given there is
+     for the field, and would lay the button over the ones beside it. */
   .mpv-search-box {
     flex: 1 1 100%;
-    margin-left: -0.6em; /* the gap beside the name, now of no width */
+    margin-left: calc(-1 * var(--_name-gap, 0.6em)); /* the gap beside the name, now of no width */
   }
 
   .mpv-search-box:not(:focus-within) {
-    flex: none;
-    width: calc(2.15em * 0.875);
-    min-width: 0;
+    flex: none !important;
+    width: calc(2.15em * 0.875) !important;
+    min-width: 0 !important;
+    padding: 0 !important;
     margin-left: auto;
   }
 
@@ -844,8 +848,11 @@
   }
 
   .mpv-search-box:not(:focus-within) .mpv-search {
-    padding: 0;
-    text-indent: 20em; /* what was typed, or the hint, is out of the button */
+    width: 100% !important;
+    min-width: 0 !important;
+    margin-inline: 0 !important;
+    padding: 0 !important;
+    text-indent: 20em !important; /* what was typed, or the hint, is out of the button */
     cursor: pointer;
   }
 
